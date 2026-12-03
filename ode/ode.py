@@ -1,6 +1,7 @@
 import torch
+from . import config
 from torch import nn
-
+from .config import LAMBDA_EMBEDDING
 from .encoder import Encoder
 from .decoder import Decoder
 from .physiological_model import PhysiologicalModel
@@ -9,11 +10,19 @@ from .ode_solver import solve_ode
 
 class ODEModel(nn.Module):
 
-    def __init__(self, step_size=1.0):
+    def __init__(self, step_size=config.ODE_STEP_SIZE):
         super().__init__()
 
         # initialize encoder
-        self.encoder = Encoder()
+        self.encoder = Encoder(
+            static_input_dim=config.STATIC_INPUT_DIM,
+            dynamic_input_dim=config.DYNAMIC_INPUT_DIM,
+            static_embedding_dim=config.STATIC_EMBEDDING_DIM,
+            dynamic_embedding_dim=config.DYNAMIC_EMBEDDING_DIM,
+            cnn_channels=config.CNN_CHANNELS,
+            kernel_size=config.KERNEL_SIZE
+        )
+
         self.dim_embedding = self.encoder.dim_embedding
 
         # initialize decoder

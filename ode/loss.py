@@ -1,5 +1,7 @@
 import torch
 
+from ode.config import LAMBDA_EMBEDDING
+
 
 def masked_mse(
     predicted_hr,
@@ -111,7 +113,7 @@ def recovery_loss(
     target_hr,
     embedding,
     recovery_mask,
-    lambda_z=0.001
+    lambda_z=LAMBDA_EMBEDDING
 ):
 
     # validate regularization coefficient
