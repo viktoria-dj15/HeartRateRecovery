@@ -1,0 +1,7 @@
+{
+  "dt": 1,
+  "walk_speed": 5.0,
+  "speed_tol": 0.25,
+  "max_gap_s": 10.0,
+  "edge_s": 5.0
+}
