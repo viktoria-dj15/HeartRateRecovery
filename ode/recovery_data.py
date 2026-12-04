@@ -241,7 +241,24 @@ def collate_recovery(items):
             raise ValueError('recovery grids must share the same sampling interval')
     for key in ('subject_id','workout_id','source','recovery_type'):
         batch[key] = [s[key] for s in items]
+    # adapt the batch to the ode model interface
+    # remove the redundant heart rate dimension
+    target_hr = batch['y_bpm'].squeeze(-1)
+
+    # adapt the batch to the ode model interface
+    batch.update({
+        'subject_info': batch['x_static'],
+        'history': batch['x_dynamic'],
+        'history_lengths': batch['input_lengths'],
+        'hr0': target_hr[:, 0].clone(),
+        'recovery_times': batch['t_recovery_grid'],
+        'target_hr': target_hr,
+        'recovery_mask': batch['target_mask']
+    })
+
     return batch
+
+
 
 
 def masked_mse(prediction, target, mask):

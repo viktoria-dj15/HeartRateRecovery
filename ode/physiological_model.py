@@ -59,67 +59,67 @@ class PhysiologicalModel(nn.Module):
 
     def forward(self, t, x):
 
-        # Validate state dimensions
         if x.shape != (
-            self.recovery_demand.numel(), 2
+                self.recovery_demand.numel(), 2
         ):
             raise ValueError(
                 "x must have shape (B, 2)"
             )
 
-        # Extract state variables
         hr = x[:, 0]
         demand = x[:, 1]
 
         p = self.params
 
-        # Lower HR boundary function
+        # restrict the evaluation of boundary functions
+        hr_inside = torch.minimum(
+            torch.maximum(hr, p["hr_min"]),
+            p["hr_max"]
+        )
+
+        # lower heart rate boundary
         f_min = (
-            (
-                torch.abs(
-                    hr - p["hr_min"] + EPSILON
-                )
-                + EPSILON
-            ) / 60.0
-        ) ** p["alpha"]
+                        (
+                                torch.abs(
+                                    hr_inside - p["hr_min"] + EPSILON
+                                ) + EPSILON
+                        ) / 60.0
+                ) ** p["alpha"]
 
-        # Upper HR boundary function
+        # upper heart rate boundary
         f_max = (
-            (
-                torch.abs(
-                    p["hr_max"] - hr + EPSILON
-                )
-                + EPSILON
-            ) / 60.0
-        ) ** p["beta"]
+                        (
+                                torch.abs(
+                                    p["hr_max"] - hr_inside + EPSILON
+                                ) + EPSILON
+                        ) / 60.0
+                ) ** p["beta"]
 
-        # Heart rate differential equation
-        hr_dot = torch.where(
-
-            hr >= p["hr_max"],
-
-            p["hr_max"] - hr,
-
-            torch.where(
-
-                hr <= p["hr_min"],
-
-                p["hr_min"] - hr,
-
+        # evaluate the interior derivative safely
+        hr_dot_inside = (
                 torch.exp(p["A"])
                 * f_min
                 * f_max
-                * (demand - hr)
+                * (demand - hr_inside)
                 / 60.0
+        )
+
+        # select the appropriate physiological regime
+        hr_dot = torch.where(
+            hr >= p["hr_max"],
+            p["hr_max"] - hr,
+            torch.where(
+                hr <= p["hr_min"],
+                p["hr_min"] - hr,
+                hr_dot_inside
             )
         )
 
-        # Physiological demand equation
+        # physiological demand equation
         demand_dot = (
-            self.recovery_demand - demand
-        ) / 60.0 * torch.exp(p["B"])
+                             self.recovery_demand - demand
+                     ) / 60.0 * torch.exp(p["B"])
 
-        # Return both derivatives
         return torch.stack(
             (hr_dot, demand_dot),
             dim=-1
