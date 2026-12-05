@@ -25,12 +25,17 @@ class Trainer:
             lr=config.LEARNING_RATE
         )
 
+        self.scheduler = torch.optim.lr_scheduler.ExponentialLR(
+            self.optimizer,
+            gamma=config.LR_GAMMA
+        )
         self.lambda_z = config.LAMBDA_EMBEDDING
 
         # store training history
         self.history = {
             "train_loss": [],
-            "val_loss": []
+            "val_loss": [],
+            "learning_rate": []
         }
 
     def prepare_batch(self, batch):
@@ -142,68 +147,64 @@ class Trainer:
 
     def save_checkpoint(self, path, epoch, val_loss):
 
-        # create checkpoint directory
         path = Path(path)
-        path.parent.mkdir(
-            parents=True,
-            exist_ok=True
-        )
+        path.parent.mkdir(parents=True, exist_ok=True)
 
-        # save model and optimizer states
         torch.save({
             "epoch": epoch,
             "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
+            "scheduler_state_dict": self.scheduler.state_dict(),
             "val_loss": val_loss,
             "history": self.history
         }, path)
 
     def fit(
-        self,
-        train_loader,
-        val_loader,
-        num_epochs=config.NUM_EPOCHS,
-        patience=config.PATIENCE,
-        checkpoint_path="checkpoints/best_model.pt"
+            self,
+            train_loader,
+            val_loader,
+            num_epochs=config.NUM_EPOCHS,
+            patience=config.PATIENCE,
+            checkpoint_path="checkpoints/best_model.pt"
     ):
 
         if num_epochs < 1 or patience < 1:
-            raise ValueError(
-                "num_epochs and patience must be positive"
-            )
+            raise ValueError("invalid training configuration")
 
         best_val_loss = float("inf")
+
         best_model_state = None
         best_optimizer_state = None
+        best_scheduler_state = None
+
         epochs_without_improvement = 0
 
         for epoch in range(1, num_epochs + 1):
 
+            # store the learning rate used in this epoch
+            current_lr = self.optimizer.param_groups[0]["lr"]
+
             # training and validation
-            train_loss = self.train_epoch(
-                train_loader
-            )
+            train_loss = self.train_epoch(train_loader)
+            val_loss = self.validate_epoch(val_loader)
 
-            val_loss = self.validate_epoch(
-                val_loader
-            )
-
-            # store epoch results
-            self.history["train_loss"].append(
-                train_loss
-            )
-
-            self.history["val_loss"].append(
-                val_loss
-            )
+            # store training history
+            self.history["train_loss"].append(train_loss)
+            self.history["val_loss"].append(val_loss)
+            self.history["learning_rate"].append(current_lr)
 
             print(
                 f"epoch {epoch:03d}/{num_epochs} | "
                 f"train loss: {train_loss:.4f} | "
-                f"val loss: {val_loss:.4f}"
+                f"val loss: {val_loss:.4f} | "
+                f"lr: {current_lr:.8f}",
+                flush=True
             )
 
-            # save the best model
+            # exponentially decrease the learning rate
+            self.scheduler.step()
+
+            # save the best validation model
             if val_loss < best_val_loss:
 
                 best_val_loss = val_loss
@@ -214,6 +215,10 @@ class Trainer:
 
                 best_optimizer_state = copy.deepcopy(
                     self.optimizer.state_dict()
+                )
+
+                best_scheduler_state = copy.deepcopy(
+                    self.scheduler.state_dict()
                 )
 
                 epochs_without_improvement = 0
@@ -232,22 +237,27 @@ class Trainer:
 
             # early stopping
             if epochs_without_improvement >= patience:
+                print(
+                    f"early stopping at epoch {epoch}"
+                )
 
-                print("early stopping")
                 break
 
-        # restore the best model and optimizer
+        # restore the best training state
         self.model.load_state_dict(best_model_state)
 
         self.optimizer.load_state_dict(
             best_optimizer_state
         )
 
+        self.scheduler.load_state_dict(
+            best_scheduler_state
+        )
+
         self.model.eval()
 
         print(
-            f"best validation loss: "
-            f"{best_val_loss:.4f}"
+            f"best validation loss: {best_val_loss:.4f}"
         )
 
         return self.history

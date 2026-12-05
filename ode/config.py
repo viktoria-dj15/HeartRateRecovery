@@ -22,18 +22,19 @@ DIM_EMBEDDING = (
 )
 
 # ode solver
-ODE_STEP_SIZE = 1.0
+ODE_STEP_SIZE = 0.5
 
 # loss function
 LAMBDA_EMBEDDING = 0.001
 
 # training
-BATCH_SIZE = 16
-LEARNING_RATE = 0.001
-NUM_EPOCHS = 100
+LEARNING_RATE = 0.0001
+LR_GAMMA = 0.95
 
-# early stopping
+NUM_EPOCHS = 30
 PATIENCE = 10
+
+BATCH_SIZE = 16
 
 # dataset split
 TRAIN_RATIO = 0.70
