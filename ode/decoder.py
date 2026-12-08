@@ -15,8 +15,9 @@ class Decoder(nn.Module):
             'alpha': (0.1, 3.0),
             'beta': (0.1, 3.0),
             'hr_min': (40.0, 90.0),
-            'hr_max': (140.0, 210.0),
+            'hr_max': (0.0, 1.0),
         }
+
         # reuse apple's bounded scalar networks
         self.ode_parameter_functions = nn.ModuleDict({
             name: PersonalizedScalarNN(
@@ -26,21 +27,52 @@ class Decoder(nn.Module):
             )
             for name, bounds in self.parameter_bounds.items()
         })
+
         # estimate only the unobserved initial demand
-        self.initial_demand_fn = DenseNN(dim_embedding, 32, 1, output_bounds=(50.0, 200.0))
+        self.initial_demand_fn = DenseNN(
+            dim_embedding, 32, 1,
+            output_bounds=(50.0, 200.0)
+        )
 
         # recovery is walking; no sprint-demand output is needed
-        self.recovery_demand_fn = PersonalizedScalarNN(dim_embedding, 32, 16, personalization='none', output_bounds=(30.0, 250.0))
+        self.recovery_demand_fn = PersonalizedScalarNN(
+            dim_embedding, 32, 16,
+            personalization='none',
+            output_bounds=(30.0, 250.0)
+        )
 
-    def forward(self, z):
+    def forward(self, z, hr0):
         if z.ndim != 2 or z.shape[1] != self.dim_embedding:
             raise ValueError('z must have shape (batch_size, dim_embedding)')
+
         if z.shape[0] == 0 or not torch.isfinite(z).all():
             raise ValueError('z must be nonempty and finite')
+
+        if hr0.shape != (z.shape[0],):
+            raise ValueError('hr0 must have shape (batch_size,)')
+
         params = {
             name: network(z)
             for name, network in self.ode_parameter_functions.items()
         }
+
+        # ensure that maximum heart rate exceeds initial heart rate
+        hr_max_lower = torch.maximum(
+            hr0 + 10.0,
+            torch.full_like(hr0, 140.0)
+        )
+
+        hr_max_upper = torch.maximum(
+            hr_max_lower + 10.0,
+            torch.full_like(hr0, 230.0)
+        )
+
+        params['hr_max'] = (
+            hr_max_lower
+            + params['hr_max'] * (hr_max_upper - hr_max_lower)
+        )
+
         d0 = self.initial_demand_fn(z).squeeze(-1)
         recovery_demand = self.recovery_demand_fn(z)
+
         return params, d0, recovery_demand

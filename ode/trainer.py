@@ -25,17 +25,21 @@ class Trainer:
             lr=config.LEARNING_RATE
         )
 
-        self.scheduler = torch.optim.lr_scheduler.ExponentialLR(
+        self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             self.optimizer,
-            gamma=config.LR_GAMMA
+            mode="min",
+            factor=config.LR_GAMMA,
+            patience=config.LR_PATIENCE
         )
+
         self.lambda_z = config.LAMBDA_EMBEDDING
 
         # store training history
         self.history = {
             "train_loss": [],
             "val_loss": [],
-            "learning_rate": []
+            "learning_rate": [],
+            "gradient_norm": []
         }
 
     def prepare_batch(self, batch):
@@ -87,6 +91,8 @@ class Trainer:
 
         total_loss = 0.0
         total_samples = 0
+        total_gradient_norm = 0.0
+        total_batches = 0
 
         for batch in train_loader:
 
@@ -102,11 +108,15 @@ class Trainer:
             loss.backward()
 
             # prevent excessively large gradients
-            torch.nn.utils.clip_grad_norm_(
+            gradient_norm = torch.nn.utils.clip_grad_norm_(
                 self.model.parameters(),
                 max_norm=5.0,
                 error_if_nonfinite=True
             )
+
+            # monitor gradient magnitude before clipping
+            total_gradient_norm += gradient_norm.item()
+            total_batches += 1
 
             # update model weights
             self.optimizer.step()
@@ -118,6 +128,10 @@ class Trainer:
 
         if total_samples == 0:
             raise ValueError("empty training dataset")
+
+        self.history["gradient_norm"].append(
+            total_gradient_norm / total_batches
+        )
 
         return total_loss / total_samples
 
@@ -197,12 +211,13 @@ class Trainer:
                 f"epoch {epoch:03d}/{num_epochs} | "
                 f"train loss: {train_loss:.4f} | "
                 f"val loss: {val_loss:.4f} | "
-                f"lr: {current_lr:.8f}",
+                f"lr: {current_lr:.8f} | "
+                f"grad norm: {self.history['gradient_norm'][-1]:.4f}",
                 flush=True
             )
 
-            # exponentially decrease the learning rate
-            self.scheduler.step()
+            # reduce learning rate when validation loss stops improving
+            self.scheduler.step(val_loss)
 
             # save the best validation model
             if val_loss < best_val_loss:
