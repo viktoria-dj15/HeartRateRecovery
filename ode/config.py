@@ -1,4 +1,5 @@
-# changing hyperparametars without touching the modules directly
+# changing hyperparameters without touching the modules directly
+
 # reproducibility
 RANDOM_SEED = 42
 
@@ -28,11 +29,12 @@ ODE_STEP_SIZE = 0.5
 LAMBDA_EMBEDDING = 0.001
 
 # training
-LEARNING_RATE = 0.0001
-LR_GAMMA = 0.95
+LEARNING_RATE = 0.0003
+LR_GAMMA = 0.5
+LR_PATIENCE = 5
 
-NUM_EPOCHS = 30
-PATIENCE = 10
+NUM_EPOCHS = 100
+PATIENCE = 20
 
 BATCH_SIZE = 16
 

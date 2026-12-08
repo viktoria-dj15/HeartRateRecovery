@@ -48,11 +48,6 @@ class ODEModel(nn.Module):
             history_lengths
         )
 
-        # decode physiological parameters
-        params, d0, recovery_demand = self.decoder(
-            embedding
-        )
-
         # validate initial heart rate
         batch_size = embedding.shape[0]
 
@@ -66,6 +61,12 @@ class ODEModel(nn.Module):
 
         if not torch.isfinite(hr0).all():
             raise ValueError("hr0 must be finite")
+
+        # decode physiological parameters
+        params, d0, recovery_demand = self.decoder(
+            embedding,
+            hr0
+        )
 
         # prepare recovery time grid
         recovery_times = torch.as_tensor(

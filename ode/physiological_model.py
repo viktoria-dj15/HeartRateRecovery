@@ -11,10 +11,11 @@ class PhysiologicalModel(nn.Module):
 
         required = ("A", "B", "alpha", "beta", "hr_min", "hr_max")
 
-        # Validate recovery demand
+        # validate recovery demand
         if (recovery_demand.ndim != 1 or recovery_demand.numel() == 0):
             raise ValueError("recovery_demand must have shape (B,)")
-        # Validate physiological parameters
+
+        # validate physiological parameters
         for name in required:
             if name not in params:
                 raise ValueError(f"Missing ODE parameter: {name}")
@@ -28,7 +29,12 @@ class PhysiologicalModel(nn.Module):
             ):
                 raise ValueError(f"Invalid shape, dtype or device: {name}")
 
+        # validate physiological boundaries
+        if torch.any(params["hr_min"] >= params["hr_max"]):
+            raise ValueError("hr_min must be lower than hr_max")
+
         self.params = {name: params[name] for name in required}
+
         self.recovery_demand = recovery_demand
 
     def forward(self, t, x):
@@ -53,11 +59,21 @@ class PhysiologicalModel(nn.Module):
         # evaluate the interior derivative safely
         hr_dot_inside = torch.exp(p["A"]) * f_min * f_max * (demand - hr_inside) / 60.0
 
-        # select the appropriate physiological regime
+        # allow heart rate to return to the interior
         hr_dot = torch.where(
             hr >= p["hr_max"],
-            p["hr_max"] - hr,
-            torch.where(hr <= p["hr_min"], p["hr_min"] - hr, hr_dot_inside)
+            torch.minimum(
+                p["hr_max"] - hr,
+                (demand - hr) / 60.0
+            ),
+            torch.where(
+                hr <= p["hr_min"],
+                torch.maximum(
+                    p["hr_min"] - hr,
+                    (demand - hr) / 60.0
+                ),
+                hr_dot_inside
+            )
         )
 
         # physiological demand equation
