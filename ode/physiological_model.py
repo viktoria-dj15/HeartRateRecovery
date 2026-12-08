@@ -14,7 +14,6 @@ class PhysiologicalModel(nn.Module):
         # Validate recovery demand
         if (recovery_demand.ndim != 1 or recovery_demand.numel() == 0):
             raise ValueError("recovery_demand must have shape (B,)")
-
         # Validate physiological parameters
         for name in required:
             if name not in params:
@@ -30,7 +29,6 @@ class PhysiologicalModel(nn.Module):
                 raise ValueError(f"Invalid shape, dtype or device: {name}")
 
         self.params = {name: params[name] for name in required}
-
         self.recovery_demand = recovery_demand
 
     def forward(self, t, x):

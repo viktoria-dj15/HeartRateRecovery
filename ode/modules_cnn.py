@@ -137,9 +137,7 @@ class CausalCNN(torch.nn.Module):
         dilation_size = 1  # Initial dilation size
 
         for c_in, c_out in zip(channels, channels[1:]):
-            layers.append(
-                CausalConvolutionBlock(c_in, c_out, kernel_size, dilation_size)
-            )
+            layers.append(CausalConvolutionBlock(c_in, c_out, kernel_size, dilation_size))
             dilation_size *= 2  # Doubles the dilation size at each step
 
         self.network = torch.nn.Sequential(*layers)
