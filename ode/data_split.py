@@ -9,10 +9,7 @@ def split_by_subject(subject_ids):
     subject_ids = list(subject_ids)
 
     # collect unique subject identifiers
-    unique_subjects = list(
-        dict.fromkeys(subject_ids)
-    )
-
+    unique_subjects = list(dict.fromkeys(subject_ids))
     n_subjects = len(unique_subjects)
 
     if n_subjects < 3:
@@ -20,16 +17,9 @@ def split_by_subject(subject_ids):
             "at least three subjects are required"
         )
 
-    ratios = (
-        config.TRAIN_RATIO,
-        config.VAL_RATIO,
-        config.TEST_RATIO
-    )
+    ratios = (config.TRAIN_RATIO, config.VAL_RATIO, config.TEST_RATIO)
 
-    if (
-        any(ratio <= 0 for ratio in ratios)
-        or not math.isclose(sum(ratios), 1.0)
-    ):
+    if (any(ratio <= 0 for ratio in ratios) or not math.isclose(sum(ratios), 1.0)):
         raise ValueError("invalid split ratios")
 
     # reproducible subject-level shuffle
@@ -37,27 +27,16 @@ def split_by_subject(subject_ids):
     rng.shuffle(unique_subjects)
 
     # calculate split sizes
-    n_train = max(
-        1,
-        round(n_subjects * config.TRAIN_RATIO)
-    )
+    n_train = max( 1, round(n_subjects * config.TRAIN_RATIO))
 
     n_train = min(n_train, n_subjects - 2)
 
-    n_val = max(
-        1,
-        round(n_subjects * config.VAL_RATIO)
-    )
+    n_val = max( 1, round(n_subjects * config.VAL_RATIO) )
 
-    n_val = min(
-        n_val,
-        n_subjects - n_train - 1
-    )
+    n_val = min( n_val, n_subjects - n_train - 1)
 
     # separate subject identifiers
-    train_subjects = set(
-        unique_subjects[:n_train]
-    )
+    train_subjects = set( unique_subjects[:n_train])
 
     val_subjects = set(
         unique_subjects[n_train:n_train + n_val]

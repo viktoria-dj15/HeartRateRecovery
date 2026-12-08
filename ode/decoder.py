@@ -27,14 +27,10 @@ class Decoder(nn.Module):
             for name, bounds in self.parameter_bounds.items()
         })
         # estimate only the unobserved initial demand
-        self.initial_demand_fn = DenseNN(
-            dim_embedding, 32, 1, output_bounds=(50.0, 200.0)
-        )
+        self.initial_demand_fn = DenseNN(dim_embedding, 32, 1, output_bounds=(50.0, 200.0))
+
         # recovery is walking; no sprint-demand output is needed
-        self.recovery_demand_fn = PersonalizedScalarNN(
-            dim_embedding, 32, 16,
-            personalization='none', output_bounds=(30.0, 250.0)
-        )
+        self.recovery_demand_fn = PersonalizedScalarNN(dim_embedding, 32, 16, personalization='none', output_bounds=(30.0, 250.0))
 
     def forward(self, z):
         if z.ndim != 2 or z.shape[1] != self.dim_embedding:
