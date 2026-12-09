@@ -20,10 +20,20 @@ class DataConfig:
     speed_tol: float = 0.25
     max_gap_s: float = 10.0
     edge_s: float = 5.0
+    spike_threshold: float = 12.0
+    neighbour_threshold: float = 10.0
+    spike_max_gap_s: float = 5.0
+    spike_window_s: float = 15.0
+    spike_baseline_tol: float = 15.0
 
     def __post_init__(self):
         if self.dt <= 0 or self.speed_tol < 0 or self.max_gap_s <= 0 or self.edge_s < 0:
             raise ValueError('invalid data configuration')
+        if (not np.isfinite([self.spike_threshold, self.neighbour_threshold, self.spike_max_gap_s,
+                             self.spike_window_s, self.spike_baseline_tol]).all()
+                or self.spike_threshold <= 0 or self.neighbour_threshold < 0 or self.spike_max_gap_s <= 0
+                or self.spike_window_s <= 0 or self.spike_baseline_tol < 0):
+            raise ValueError('invalid hr spike filter configuration')
 
 
 def read_physionet(root):
@@ -70,13 +80,53 @@ def detect_phases(f, c):
     return float(t[0]), float(t[first]), float(t[last + 1]), float(t[-1])
 
 
-def interpolate_hr(f, grid, c):
+def hr_filter_points(f, c):
+    """return in-range original hr points and a mask excluding isolated spikes and short repeated deviations."""
+    f = f.dropna(subset=['HR'])
+    t = f.time.to_numpy()
+    h = f.HR.to_numpy()
+    valid = (h >= 30) & (h <= 250)  # existing qc range; not a clinical threshold
+    t, h = t[valid], h[valid]
+    keep = np.ones(len(h), dtype=bool)
+    prev, cur, nxt = h[:-2], h[1:-1], h[2:]
+    dt = np.diff(t)
+    # ignore isolated peaks and dips, not sustained changes
+    keep[1:-1] = ~(
+        (np.abs(cur - prev) > c.spike_threshold)
+        & (np.abs(cur - nxt) > c.spike_threshold)
+        & (np.abs(prev - nxt) <= c.neighbour_threshold)
+        & (dt[:-1] <= c.spike_max_gap_s)
+        & (dt[1:] <= c.spike_max_gap_s)
+        & (((cur > prev) & (cur > nxt)) | ((cur < prev) & (cur < nxt)))
+    )
+    # compare against robust local baselines on both sides, using real time
+    # ignore initially flagged points when estimating the local baselines
+    # do not filter across the context/recovery boundary
+    initial_keep = keep.copy()
+    for i in np.flatnonzero(initial_keep):
+        lo = np.searchsorted(t, t[i] - c.spike_window_s, side='left')
+        hi = np.searchsorted(t, t[i] + c.spike_window_s, side='right')
+        left = h[lo:i][initial_keep[lo:i]]
+        right = h[i+1:hi][initial_keep[i+1:hi]]
+        if len(left) < 3 or len(right) < 3:
+            continue
+        a, b = np.median(left), np.median(right)
+        # a genuine sustained change usually shifts the two baselines apart
+        if abs(a - b) > c.spike_baseline_tol:
+            continue
+        if ((h[i] - a > c.spike_threshold and h[i] - b > c.spike_threshold)
+                or (a - h[i] > c.spike_threshold and b - h[i] > c.spike_threshold)):
+            keep[i] = False
+    return t, h, keep
+
+
+def interpolate_hr(f, grid, c, audit=None, phase=''):
     """interpolate only within the supplied context or target."""
-    f=f.dropna(subset=['HR'])
-    t=f.time.to_numpy()
-    h=f.HR.to_numpy()
-    valid=(h>=30)&(h<=250)  # configurable qc choice; not a clinical threshold
-    t,h=t[valid],h[valid]
+    t, h, keep = hr_filter_points(f, c)
+    if audit is not None:
+        audit[f'{phase}_hr_points'] = len(h)
+        audit[f'{phase}_hr_spikes_removed'] = int((~keep).sum())
+    t, h = t[keep], h[keep]
     if len(t)<2 or grid[0]<t[0]-c.edge_s or grid[-1]>t[-1]+c.edge_s:
         raise ValueError('insufficient HR coverage')
     for a,b in zip(t[:-1],t[1:]):
@@ -92,7 +142,7 @@ def encode_static(row):
     return vals
 
 
-def build_sample(f,row,phases,c,source='physionet',recovery_type='walking'):
+def build_sample(f,row,phases,c,source='physionet',recovery_type='walking',audit=None):
     w, r, e, end = phases
     if not w <= r < e <= end:
         raise ValueError('invalid phase ordering')
@@ -105,8 +155,8 @@ def build_sample(f,row,phases,c,source='physionet',recovery_type='walking'):
     context = f[(f.time >= w) & (f.time < e)]
     recovery = f[(f.time >= e) & (f.time <= end)]
     # never interpolate an input using hr measurements from recovery
-    hr = interpolate_hr(context, grid, c)
-    y = interpolate_hr(recovery, g_y, c)
+    hr = interpolate_hr(context, grid, c, audit, 'context')
+    y = interpolate_hr(recovery, g_y, c, audit, 'recovery')
     if source == 'physionet':
         # speed is only a proxy for the recorded effort regime, not a model feature
         idx = np.searchsorted(context.time.to_numpy(), grid, side='right') - 1
@@ -137,7 +187,7 @@ def load_physionet(root,c):
             phases=detect_phases(f,c)
             w,r,e,end=phases
             item.update(warmup_s=r-w,running_s=e-r,recovery_s=end-e,recovery_start_s=e)
-            samples.append(build_sample(f,row,phases,c))
+            samples.append(build_sample(f,row,phases,c,audit=item))
             item['status']='accepted'
         except (ValueError,TypeError) as exc:
             item['reason']=str(exc)
@@ -178,7 +228,7 @@ def load_polar(root,c):
             recovery_type=str(row.recovery_type).strip().lower()
             if recovery_type not in ('walking','sitting','standing'):
                 raise ValueError('unknown recovery type')
-            samples.append(build_sample(f,row,phases,c,'polar',recovery_type))
+            samples.append(build_sample(f,row,phases,c,'polar',recovery_type,audit=item))
             item['status']='accepted'
         except (ValueError,TypeError,KeyError,OSError) as exc:
             item['reason']=str(exc)
@@ -307,6 +357,49 @@ def read_dataset(path):
     return rows
 
 
+def plot_filtered_samples(root, samples, audit, c, out, n):
+    """plot accepted tests with the most flagged points first."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    accepted = audit[audit.status == 'accepted'].copy()
+    accepted['total_removed'] = (accepted['context_hr_spikes_removed']
+                                 + accepted['recovery_hr_spikes_removed'])
+    selected = accepted.sort_values('total_removed', ascending=False).head(n)
+    _, signals = read_physionet(root)
+    lookup = {s['workout_id']: s for s in samples}
+    groups = {k:g for k,g in signals[signals.ID_test.isin(selected.ID_test)].groupby('ID_test')}
+    for i, (_, row) in enumerate(selected.iterrows(), 1):
+        sample = lookup[row.ID_test]
+        f = clean_signal(groups[row.ID_test], ['time','Speed','HR'])
+        w, _, e, end = detect_phases(f, c)
+        fig, ax = plt.subplots(figsize=(12, 4.5))
+        segments = [
+            (f[(f.time >= w) & (f.time < e)], sample['t_context'], sample['x_dynamic'][:,0]),
+            (f[(f.time >= e) & (f.time <= end)], sample['t_recovery'], sample['y'][:,0]),
+        ]
+        for j, (part, grid, filtered) in enumerate(segments):
+            t, h, keep = hr_filter_points(part, c)
+            ax.plot(t-e, h, color='0.65', linewidth=1, marker='.', markersize=2,
+                    label='original hr (in qc range)' if j == 0 else None)
+            ax.plot(grid, filtered, color='tab:blue', linewidth=1.5,
+                    label='filtered + interpolated hr' if j == 0 else None)
+            ax.scatter(t[~keep]-e, h[~keep], color='tab:red', marker='x', s=40,
+                       label='ignored spike' if j == 0 else None, zorder=3)
+        ax.axvline(0, linestyle='--', color='black', linewidth=1, label='recovery onset')
+        ax.set(title=f"ID {row.ID} | test {row.ID_test} | ignored: {int(row.total_removed)}",
+               xlabel='time relative to recovery [s]', ylabel='hr [bpm]')
+        ax.legend()
+        ax.grid(alpha=.2)
+        fig.tight_layout()
+        fig.savefig(out/f'test_{i:02d}.png', dpi=150)
+        plt.close(fig)
+    print('Filter plots:', out, '| generated:', len(selected))
+
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--root',type=Path,default=Path('data/raw/physionet'))
@@ -314,8 +407,21 @@ def main():
     p.add_argument('--dt',type=int,default=1)
     p.add_argument('--max-gap-s',type=float,default=10.0)
     p.add_argument('--polar-root',type=Path)
+    p.add_argument('--plot-samples',type=int,default=0)
+    p.add_argument('--spike-threshold',type=float,default=12.0)
+    p.add_argument('--neighbour-threshold',type=float,default=10.0)
+    p.add_argument('--spike-max-gap-s',type=float,default=5.0)
+    p.add_argument('--spike-window-s',type=float,default=15.0)
+    p.add_argument('--spike-baseline-tol',type=float,default=15.0)
     args=p.parse_args()
-    c=DataConfig(dt=args.dt,max_gap_s=args.max_gap_s)
+    if args.plot_samples < 0:
+        p.error('--plot-samples must be nonnegative')
+    c=DataConfig(dt=args.dt,max_gap_s=args.max_gap_s,
+                 spike_threshold=args.spike_threshold,
+                 neighbour_threshold=args.neighbour_threshold,
+                 spike_max_gap_s=args.spike_max_gap_s,
+                 spike_window_s=args.spike_window_s,
+                 spike_baseline_tol=args.spike_baseline_tol)
     args.out.mkdir(parents=True,exist_ok=True)
     samples,audit=load_physionet(args.root,c)
     audit.to_csv(args.out/'physionet_audit.csv',index=False)
@@ -335,6 +441,8 @@ def main():
         pa.to_csv(args.out/'polar_audit.csv',index=False)
         save_dataset(polar,args.out/'polar.npz')
         print('Polar accepted',len(polar))
+    if args.plot_samples:
+        plot_filtered_samples(args.root,samples,audit,c,args.out/'hr_filter_plots',args.plot_samples)
     batch=next(iter(make_dataloaders(splits,norm)['train']))
     print({k:tuple(v.shape) for k,v in batch.items() if torch.is_tensor(v)})
 
