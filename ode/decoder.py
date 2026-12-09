@@ -1,3 +1,4 @@
+
 import torch
 from torch import nn
 from .modules_dense_nn import DenseNN, PersonalizedScalarNN
@@ -31,7 +32,7 @@ class Decoder(nn.Module):
         # estimate only the unobserved initial demand
         self.initial_demand_fn = DenseNN(
             dim_embedding, 32, 1,
-            output_bounds=(50.0, 200.0)
+            output_bounds=(-30.0, 30.0)
         )
 
         # recovery is walking; no sprint-demand output is needed
@@ -72,7 +73,7 @@ class Decoder(nn.Module):
             + params['hr_max'] * (hr_max_upper - hr_max_lower)
         )
 
-        d0 = self.initial_demand_fn(z).squeeze(-1)
+        d0 = hr0 + self.initial_demand_fn(z).squeeze(-1)
         recovery_demand = self.recovery_demand_fn(z)
 
         return params, d0, recovery_demand

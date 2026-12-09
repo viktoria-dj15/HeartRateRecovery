@@ -1,3 +1,4 @@
+
 import torch
 
 from ode.config import LAMBDA_EMBEDDING
@@ -87,6 +88,71 @@ def masked_mse(
     return mse_per_test.mean()
 
 
+def dynamics_loss(
+    predicted_hr,
+    target_hr,
+    recovery_mask,
+    lag=10
+):
+
+    # compare heart rate changes over 10 seconds at 1 hz
+    if predicted_hr.shape[1] <= lag:
+        return predicted_hr.new_zeros(())
+
+    valid = recovery_mask.to(
+        device=predicted_hr.device,
+        dtype=torch.bool
+    )
+
+    target_hr = target_hr.to(
+        device=predicted_hr.device,
+        dtype=predicted_hr.dtype
+    )
+
+    # replace padded values before calculating differences
+    pred = predicted_hr.masked_fill(~valid, 0.0)
+    target = target_hr.masked_fill(~valid, 0.0)
+
+    # calculate predicted and measured heart rate changes
+    predicted_change = (
+        pred[:, lag:] - pred[:, :-lag]
+    )
+
+    target_change = (
+        target[:, lag:] - target[:, :-lag]
+    )
+
+    # keep intervals with two valid endpoints
+    valid_pairs = (
+        valid[:, lag:] & valid[:, :-lag]
+    )
+
+    # count valid intervals for each test
+    counts = valid_pairs.sum(dim=1)
+
+    valid_tests = counts > 0
+
+    if not valid_tests.any():
+        return predicted_hr.new_zeros(())
+
+    # calculate squared error of heart rate changes
+    squared_error = (
+        predicted_change - target_change
+    ).square()
+
+    squared_error = squared_error.masked_fill(
+        ~valid_pairs, 0.0
+    )
+
+    # give every test equal weight
+    mse_per_test = (
+        squared_error.sum(dim=1)[valid_tests]
+        / counts[valid_tests]
+    )
+
+    return mse_per_test.mean()
+
+
 def embedding_regularization(embedding):
 
     # validate embedding dimensions
@@ -128,6 +194,15 @@ def recovery_loss(
         target_hr,
         recovery_mask
     )
+
+    # calculate recovery dynamics loss
+    delta_loss = dynamics_loss(
+        predicted_hr,
+        target_hr,
+        recovery_mask
+    )
+
+    hr_loss = hr_loss + 0.5 * delta_loss
 
     # allow training without regularization
     if lambda_z == 0:

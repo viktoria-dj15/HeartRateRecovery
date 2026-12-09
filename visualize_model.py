@@ -1,6 +1,7 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 
 import torch
@@ -32,7 +33,9 @@ def main():
 
     # use the original held-out dataset and training normalizer
     test_path = args.data_dir / 'test.npz'
-    norm_path = args.normalizer or args.checkpoint.parent / 'normalizer.json'
+    version = re.fullmatch(r'best_model(_\d+)', args.checkpoint.stem)
+    suffix = version.group(1) if version else ''
+    norm_path = args.normalizer or args.checkpoint.with_name(f'normalizer{suffix}.json')
     output_dir = args.output or args.checkpoint.parent / 'visualizations'
     for path in (test_path, norm_path, args.checkpoint):
         if not path.is_file():
@@ -121,7 +124,7 @@ def main():
                 show=not args.no_show)
 
     if args.loss:
-        history_path = args.checkpoint.parent / 'history.json'
+        history_path = args.checkpoint.with_name(f'history{suffix}.json')
         if history_path.is_file():
             history = json.loads(history_path.read_text(encoding='utf-8'))
             plot_loss(history, save_path=output_dir / 'loss.png',
