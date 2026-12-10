@@ -1,0 +1,17 @@
+{
+  "dt": 1,
+  "walk_speed": 5.0,
+  "speed_tol": 0.25,
+  "max_gap_s": 10.0,
+  "edge_s": 5.0,
+  "spike_threshold": 12.0,
+  "neighbour_threshold": 10.0,
+  "spike_max_gap_s": 5.0,
+  "spike_window_s": 15.0,
+  "spike_baseline_tol": 15.0,
+  "block_max_s": 8.0,
+  "block_threshold": 20.0,
+  "block_anchor_tol": 8.0,
+  "onset_window_s": 30.0,
+  "onset_threshold": 15.0
+}
