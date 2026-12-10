@@ -1,0 +1,198 @@
+Requirement already satisfied: torch in /opt/micromamba/envs/python_310/lib/python3.10/site-packages (2.2.1)
+Requirement already satisfied: numpy in /opt/micromamba/envs/python_310/lib/python3.10/site-packages (1.26.4)
+Collecting pandas
+  Downloading pandas-2.3.3-cp310-cp310-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl.metadata (91 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 91.2/91.2 kB 1.5 MB/s eta 0:00:00
+Collecting matplotlib
+  Downloading matplotlib-3.10.9-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (52 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 52.8/52.8 kB 5.8 MB/s eta 0:00:00
+Collecting torchdiffeq
+  Downloading torchdiffeq-0.2.5-py3-none-any.whl.metadata (440 bytes)
+Collecting scikit-learn
+  Downloading scikit_learn-1.7.2-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (11 kB)
+Requirement already satisfied: filelock in /opt/micromamba/envs/python_310/lib/python3.10/site-packages (from torch) (3.13.1)
+Requirement already satisfied: typing-extensions>=4.8.0 in /opt/micromamba/envs/python_310/lib/python3.10/site-packages (from torch) (4.10.0)
+Requirement already satisfied: sympy in /opt/micromamba/envs/python_310/lib/python3.10/site-packages (from torch) (1.12)
+Requirement already satisfied: networkx in /opt/micromamba/envs/python_310/lib/python3.10/site-packages (from torch) (3.2.1)
+Requirement already satisfied: jinja2 in /opt/micromamba/envs/python_310/lib/python3.10/site-packages (from torch) (3.1.3)
+Collecting fsspec (from torch)
+  Downloading fsspec-2026.9.0-py3-none-any.whl.metadata (10 kB)
+Requirement already satisfied: python-dateutil>=2.8.2 in /opt/micromamba/envs/python_310/lib/python3.10/site-packages (from pandas) (2.9.0)
+Collecting pytz>=2020.1 (from pandas)
+  Downloading pytz-2026.6-py2.py3-none-any.whl.metadata (22 kB)
+Collecting tzdata>=2022.7 (from pandas)
+  Downloading tzdata-2026.6-py2.py3-none-any.whl.metadata (1.4 kB)
+Collecting contourpy>=1.0.1 (from matplotlib)
+  Downloading contourpy-1.3.2-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (5.5 kB)
+Collecting cycler>=0.10 (from matplotlib)
+  Downloading cycler-0.12.1-py3-none-any.whl.metadata (3.8 kB)
+Collecting fonttools>=4.22.0 (from matplotlib)
+  Downloading fonttools-4.65.0-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (125 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 125.0/125.0 kB 6.3 MB/s eta 0:00:00
+Collecting kiwisolver>=1.3.1 (from matplotlib)
+  Downloading kiwisolver-1.5.1-cp310-cp310-manylinux_2_12_x86_64.manylinux2010_x86_64.whl.metadata (5.2 kB)
+Requirement already satisfied: packaging>=20.0 in /opt/micromamba/envs/python_310/lib/python3.10/site-packages (from matplotlib) (24.0)
+Requirement already satisfied: pillow>=8 in /opt/micromamba/envs/python_310/lib/python3.10/site-packages (from matplotlib) (8.4.0)
+Collecting pyparsing>=3 (from matplotlib)
+  Downloading pyparsing-3.3.3-py3-none-any.whl.metadata (5.9 kB)
+Collecting scipy>=1.4.0 (from torchdiffeq)
+  Downloading scipy-1.15.3-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (61 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 62.0/62.0 kB 13.1 MB/s eta 0:00:00
+Collecting joblib>=1.2.0 (from scikit-learn)
+  Downloading joblib-1.6.0-py3-none-any.whl.metadata (6.5 kB)
+Collecting threadpoolctl>=3.1.0 (from scikit-learn)
+  Downloading threadpoolctl-3.8.0-py3-none-any.whl.metadata (29 kB)
+Collecting cloudpickle>=3.0 (from joblib>=1.2.0->scikit-learn)
+  Downloading cloudpickle-3.1.3-py3-none-any.whl.metadata (7.1 kB)
+Requirement already satisfied: six>=1.5 in /opt/micromamba/envs/python_310/lib/python3.10/site-packages (from python-dateutil>=2.8.2->pandas) (1.16.0)
+Requirement already satisfied: MarkupSafe>=2.0 in /opt/micromamba/envs/python_310/lib/python3.10/site-packages (from jinja2->torch) (2.1.5)
+Requirement already satisfied: mpmath>=0.19 in /opt/micromamba/envs/python_310/lib/python3.10/site-packages (from sympy->torch) (1.3.0)
+Downloading pandas-2.3.3-cp310-cp310-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl (12.8 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 12.8/12.8 MB 88.7 MB/s eta 0:00:00
+Downloading matplotlib-3.10.9-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (8.8 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 8.8/8.8 MB 90.0 MB/s eta 0:00:00
+Downloading torchdiffeq-0.2.5-py3-none-any.whl (32 kB)
+Downloading scikit_learn-1.7.2-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (9.7 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 9.7/9.7 MB 126.9 MB/s eta 0:00:00
+Downloading contourpy-1.3.2-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (325 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 325.0/325.0 kB 57.3 MB/s eta 0:00:00
+Downloading cycler-0.12.1-py3-none-any.whl (8.3 kB)
+Downloading fonttools-4.65.0-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (5.3 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5.3/5.3 MB 92.2 MB/s eta 0:00:00
+Downloading joblib-1.6.0-py3-none-any.whl (306 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 306.1/306.1 kB 50.2 MB/s eta 0:00:00
+Downloading kiwisolver-1.5.1-cp310-cp310-manylinux_2_12_x86_64.manylinux2010_x86_64.whl (1.6 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.6/1.6 MB 82.0 MB/s eta 0:00:00
+Downloading pyparsing-3.3.3-py3-none-any.whl (126 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 126.4/126.4 kB 23.3 MB/s eta 0:00:00
+Downloading pytz-2026.6-py2.py3-none-any.whl (506 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 506.3/506.3 kB 57.4 MB/s eta 0:00:00
+Downloading scipy-1.15.3-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (37.7 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 37.7/37.7 MB 92.9 MB/s eta 0:00:00
+Downloading threadpoolctl-3.8.0-py3-none-any.whl (32 kB)
+Downloading tzdata-2026.6-py2.py3-none-any.whl (348 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 348.2/348.2 kB 41.4 MB/s eta 0:00:00
+Downloading fsspec-2026.9.0-py3-none-any.whl (221 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 221.7/221.7 kB 49.3 MB/s eta 0:00:00
+Downloading cloudpickle-3.1.3-py3-none-any.whl (22 kB)
+Installing collected packages: pytz, tzdata, threadpoolctl, scipy, pyparsing, kiwisolver, fsspec, fonttools, cycler, contourpy, cloudpickle, pandas, matplotlib, joblib, torchdiffeq, scikit-learn
+Successfully installed cloudpickle-3.1.3 contourpy-1.3.2 cycler-0.12.1 fonttools-4.65.0 fsspec-2026.9.0 joblib-1.6.0 kiwisolver-1.5.1 matplotlib-3.10.9 pandas-2.3.3 pyparsing-3.3.3 pytz-2026.6 scikit-learn-1.7.2 scipy-1.15.3 threadpoolctl-3.8.0 torchdiffeq-0.2.5 tzdata-2026.6
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv
+Fontconfig error: Cannot load default config file: No such file: (null)
+train: 444 recordings, 398 subjects
+val: 120 recordings, 92 subjects
+test: 105 recordings, 92 subjects
+
+batch shapes:
+subject_info torch.Size([16, 4])
+history torch.Size([16, 1074, 2])
+history_lengths torch.Size([16])
+hr0 torch.Size([16])
+recovery_times torch.Size([191])
+target_hr torch.Size([16, 191])
+recovery_mask torch.Size([16, 191])
+/opt/micromamba/envs/python_310/lib/python3.10/site-packages/torch/nn/utils/weight_norm.py:28: UserWarning: torch.nn.utils.weight_norm is deprecated in favor of torch.nn.utils.parametrizations.weight_norm.
+  warnings.warn("torch.nn.utils.weight_norm is deprecated in favor of torch.nn.utils.parametrizations.weight_norm.")
+/opt/micromamba/envs/python_310/lib/python3.10/site-packages/torch/cuda/__init__.py:218: UserWarning: 
+NVIDIA RTX PRO 6000 Blackwell Server Edition MIG 1g.24gb with CUDA capability sm_120 is not compatible with the current PyTorch installation.
+The current PyTorch install supports CUDA capabilities sm_50 sm_60 sm_61 sm_70 sm_75 sm_80 sm_86 sm_37 sm_90 compute_37.
+If you want to use the NVIDIA RTX PRO 6000 Blackwell Server Edition MIG 1g.24gb GPU with PyTorch, please check the instructions at https://pytorch.org/get-started/locally/
+
+  warnings.warn(
+
+device: cuda
+starting training
+
+/opt/micromamba/envs/python_310/lib/python3.10/site-packages/torch/nn/modules/conv.py:306: UserWarning: Applied workaround for CuDNN issue, install nvrtc.so (Triggered internally at /opt/conda/conda-bld/pytorch_1708025831440/work/aten/src/ATen/native/cudnn/Conv_v8.cpp:80.)
+  return F.conv1d(input, weight, bias, self.stride,
+epoch 001/100 | train loss: 207.4739 | val loss: 168.8293 | lr: 0.00030000 | grad norm: 1881.7723
+best model saved
+epoch 002/100 | train loss: 120.7747 | val loss: 125.5727 | lr: 0.00030000 | grad norm: 1051.0518
+best model saved
+epoch 003/100 | train loss: 99.3487 | val loss: 133.6259 | lr: 0.00030000 | grad norm: 875.2444
+epoch 004/100 | train loss: 99.0077 | val loss: 118.6439 | lr: 0.00030000 | grad norm: 1371.8884
+best model saved
+epoch 005/100 | train loss: 94.6988 | val loss: 119.0603 | lr: 0.00030000 | grad norm: 914.8843
+epoch 006/100 | train loss: 96.9379 | val loss: 112.4334 | lr: 0.00030000 | grad norm: 1228.4473
+best model saved
+epoch 007/100 | train loss: 93.1993 | val loss: 111.9947 | lr: 0.00030000 | grad norm: 981.1854
+best model saved
+epoch 008/100 | train loss: 94.6437 | val loss: 147.8696 | lr: 0.00030000 | grad norm: 1175.9210
+epoch 009/100 | train loss: 95.0284 | val loss: 114.4180 | lr: 0.00030000 | grad norm: 1247.9810
+epoch 010/100 | train loss: 91.6829 | val loss: 110.2376 | lr: 0.00030000 | grad norm: 1027.0177
+best model saved
+epoch 011/100 | train loss: 88.5874 | val loss: 112.9725 | lr: 0.00030000 | grad norm: 869.3668
+epoch 012/100 | train loss: 87.2948 | val loss: 114.0956 | lr: 0.00030000 | grad norm: 846.5100
+epoch 013/100 | train loss: 90.4292 | val loss: 126.1821 | lr: 0.00030000 | grad norm: 981.9903
+epoch 014/100 | train loss: 89.6931 | val loss: 108.7294 | lr: 0.00030000 | grad norm: 1119.7254
+best model saved
+epoch 015/100 | train loss: 90.9705 | val loss: 111.8226 | lr: 0.00030000 | grad norm: 1268.9494
+epoch 016/100 | train loss: 87.5960 | val loss: 110.1048 | lr: 0.00030000 | grad norm: 1003.4809
+epoch 017/100 | train loss: 87.0121 | val loss: 110.5771 | lr: 0.00030000 | grad norm: 726.3838
+epoch 018/100 | train loss: 90.9837 | val loss: 121.4767 | lr: 0.00030000 | grad norm: 1078.7434
+epoch 019/100 | train loss: 88.1273 | val loss: 114.1405 | lr: 0.00030000 | grad norm: 1004.8106
+epoch 020/100 | train loss: 92.2081 | val loss: 112.0883 | lr: 0.00030000 | grad norm: 1044.1971
+epoch 021/100 | train loss: 84.7737 | val loss: 113.1238 | lr: 0.00015000 | grad norm: 844.2681
+epoch 022/100 | train loss: 86.0843 | val loss: 107.4791 | lr: 0.00015000 | grad norm: 904.8353
+best model saved
+epoch 023/100 | train loss: 83.5889 | val loss: 115.4372 | lr: 0.00015000 | grad norm: 678.3344
+epoch 024/100 | train loss: 84.6515 | val loss: 108.1251 | lr: 0.00015000 | grad norm: 707.2486
+epoch 025/100 | train loss: 87.9523 | val loss: 107.8186 | lr: 0.00015000 | grad norm: 990.8802
+epoch 026/100 | train loss: 84.6172 | val loss: 107.6289 | lr: 0.00015000 | grad norm: 851.5945
+epoch 027/100 | train loss: 86.6917 | val loss: 107.0131 | lr: 0.00015000 | grad norm: 912.6357
+best model saved
+epoch 028/100 | train loss: 83.7124 | val loss: 107.1113 | lr: 0.00015000 | grad norm: 942.8131
+epoch 029/100 | train loss: 87.1987 | val loss: 108.1403 | lr: 0.00015000 | grad norm: 1044.5730
+epoch 030/100 | train loss: 85.7979 | val loss: 112.7485 | lr: 0.00015000 | grad norm: 912.3262
+epoch 031/100 | train loss: 86.0191 | val loss: 117.0332 | lr: 0.00015000 | grad norm: 873.2042
+epoch 032/100 | train loss: 83.5777 | val loss: 109.1614 | lr: 0.00015000 | grad norm: 810.7971
+epoch 033/100 | train loss: 86.5828 | val loss: 108.4195 | lr: 0.00015000 | grad norm: 1011.9409
+epoch 034/100 | train loss: 82.5298 | val loss: 107.2960 | lr: 0.00007500 | grad norm: 809.9823
+epoch 035/100 | train loss: 82.6801 | val loss: 116.4124 | lr: 0.00007500 | grad norm: 772.4791
+epoch 036/100 | train loss: 84.7108 | val loss: 108.3600 | lr: 0.00007500 | grad norm: 794.6028
+epoch 037/100 | train loss: 82.6095 | val loss: 109.6470 | lr: 0.00007500 | grad norm: 810.7779
+epoch 038/100 | train loss: 82.6518 | val loss: 108.4319 | lr: 0.00007500 | grad norm: 627.7329
+epoch 039/100 | train loss: 82.5913 | val loss: 110.0073 | lr: 0.00007500 | grad norm: 704.0907
+epoch 040/100 | train loss: 81.6261 | val loss: 106.7935 | lr: 0.00003750 | grad norm: 677.7889
+best model saved
+epoch 041/100 | train loss: 82.3687 | val loss: 107.4608 | lr: 0.00003750 | grad norm: 685.8897
+epoch 042/100 | train loss: 82.1351 | val loss: 107.2689 | lr: 0.00003750 | grad norm: 703.0883
+epoch 043/100 | train loss: 82.6463 | val loss: 107.5321 | lr: 0.00003750 | grad norm: 711.1384
+epoch 044/100 | train loss: 81.9345 | val loss: 108.6682 | lr: 0.00003750 | grad norm: 760.5676
+epoch 045/100 | train loss: 81.5930 | val loss: 107.1140 | lr: 0.00003750 | grad norm: 581.6834
+epoch 046/100 | train loss: 81.4654 | val loss: 107.2903 | lr: 0.00003750 | grad norm: 510.4283
+epoch 047/100 | train loss: 81.3622 | val loss: 106.5928 | lr: 0.00001875 | grad norm: 590.7532
+best model saved
+epoch 048/100 | train loss: 81.6290 | val loss: 107.0098 | lr: 0.00001875 | grad norm: 773.6563
+epoch 049/100 | train loss: 81.2865 | val loss: 107.3977 | lr: 0.00001875 | grad norm: 542.9753
+epoch 050/100 | train loss: 81.7701 | val loss: 108.2197 | lr: 0.00001875 | grad norm: 715.4942
+epoch 051/100 | train loss: 81.6413 | val loss: 106.6421 | lr: 0.00001875 | grad norm: 789.8506
+epoch 052/100 | train loss: 81.1110 | val loss: 108.1796 | lr: 0.00001875 | grad norm: 858.0557
+epoch 053/100 | train loss: 81.6162 | val loss: 107.9256 | lr: 0.00001875 | grad norm: 643.1350
+epoch 054/100 | train loss: 81.0787 | val loss: 107.2468 | lr: 0.00000937 | grad norm: 774.7429
+epoch 055/100 | train loss: 81.1602 | val loss: 107.6368 | lr: 0.00000937 | grad norm: 678.6316
+epoch 056/100 | train loss: 81.3486 | val loss: 107.2229 | lr: 0.00000937 | grad norm: 670.3734
+epoch 057/100 | train loss: 81.2307 | val loss: 107.1787 | lr: 0.00000937 | grad norm: 707.2322
+epoch 058/100 | train loss: 81.2509 | val loss: 108.0099 | lr: 0.00000937 | grad norm: 836.8853
+epoch 059/100 | train loss: 81.1318 | val loss: 107.6089 | lr: 0.00000937 | grad norm: 767.9234
+epoch 060/100 | train loss: 81.0961 | val loss: 107.6483 | lr: 0.00000469 | grad norm: 649.3639
+epoch 061/100 | train loss: 81.0982 | val loss: 107.4253 | lr: 0.00000469 | grad norm: 679.9130
+epoch 062/100 | train loss: 81.0595 | val loss: 107.4701 | lr: 0.00000469 | grad norm: 667.8925
+epoch 063/100 | train loss: 81.0852 | val loss: 107.4109 | lr: 0.00000469 | grad norm: 665.0441
+epoch 064/100 | train loss: 81.0438 | val loss: 107.3605 | lr: 0.00000469 | grad norm: 650.5981
+epoch 065/100 | train loss: 81.0766 | val loss: 107.5031 | lr: 0.00000469 | grad norm: 560.1243
+epoch 066/100 | train loss: 81.0522 | val loss: 107.6009 | lr: 0.00000234 | grad norm: 697.8764
+epoch 067/100 | train loss: 81.0489 | val loss: 107.6038 | lr: 0.00000234 | grad norm: 720.0552
+early stopping at epoch 67
+best validation loss: 106.5928
+
+validation metrics:
+mae: 7.271548626851262
+rmse: 9.715633171236462
+n_points: 22613
+hrr60_mae: 8.868884086608887
+hrr60_n: 120
+hrr120_mae: 7.307730263677136
+hrr120_n: 116
+
+results saved to: results/runpod_5
