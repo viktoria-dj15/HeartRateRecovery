@@ -70,6 +70,28 @@ def analyze(model, loader, samples, device):
                     'bias': float(error.mean()),
                     'hr0': float(batch['hr0'][i].item()),
                 }
+                row['target_hr0'] = float(target[i, 0])
+                row['predicted_hr0'] = float(pred[i, 0])
+                row['initialization_error'] = row['predicted_hr0'] - row['target_hr0']
+                row['initialization_consistency_error'] = row['predicted_hr0'] - row['hr0']
+                raw = sample.get('hr0_raw')
+                row['hr0_raw'] = float(raw) if raw is not None and np.isfinite(raw) else None
+                row['onset_review'] = bool(sample['onset_review']) if 'onset_review' in sample else None
+                row['onset_review_reasons'] = str(sample.get('onset_review_reasons', ''))
+                row['context_observed_fraction'] = float(np.mean(sample['context_observed_mask'])) if 'context_observed_mask' in sample else None
+                row['context_corrected_fraction'] = float(np.mean(sample['context_corrected_mask'])) if 'context_corrected_mask' in sample else None
+                row['n_observed_points'] = None
+                row['observed_mae'] = None
+                row['observed_rmse'] = None
+                row['observed_bias'] = None
+                if 'recovery_observed_mask' in batch:
+                    observed = batch['recovery_observed_mask'][i].cpu().numpy().astype(bool) & valid
+                    observed_error = pred[i, observed] - target[i, observed]
+                    row['n_observed_points'] = int(observed.sum())
+                    if len(observed_error):
+                        row['observed_mae'] = float(np.abs(observed_error).mean())
+                        row['observed_rmse'] = float(np.sqrt(np.mean(observed_error**2)))
+                        row['observed_bias'] = float(observed_error.mean())
                 for name in PARAMETERS:
                     row[name] = float(output['parameters'][name][i].item())
                 row['tau_d_s'] = float(60 * np.exp(-row['B']))
@@ -82,6 +104,7 @@ def analyze(model, loader, samples, device):
                     row[f'{key}_true'] = None
                     row[f'{key}_pred'] = None
                     row[f'{key}_error'] = None
+                    row[f'{key}_shared_baseline_error'] = None
                     if len(hits) and mask[i, 0] and mask[i, hits[0]]:
                         j = hits[0]
                         actual = float(target[i, 0] - target[i, j])
@@ -89,6 +112,8 @@ def analyze(model, loader, samples, device):
                         row[f'{key}_true'] = actual
                         row[f'{key}_pred'] = estimate
                         row[f'{key}_error'] = estimate - actual
+                        # both curves use target[0]; this is minus the signed endpoint hr error
+                        row[f'{key}_shared_baseline_error'] = float(target[i,j]-pred[i,j])
 
                 for t, e in zip(times[valid], error):
                     by_time[round(float(t), 6)].append(float(e))
@@ -130,6 +155,8 @@ def make_plots(records, curves, by_time, out):
             t, y, p = curves[r['sample']]
             ax.plot(t, y, label='target HR')
             ax.plot(t, p, '--', label='predicted HR')
+            ax.scatter(t[0], y[0], facecolors='none', edgecolors='black', zorder=4, label='target at onset')
+            ax.scatter(t[0], p[0], marker='x', zorder=5, label='predicted onset')
             group = 'best' if col == 0 else 'worst'
             ax.set(title=f"{group} {i+1} | sample {r['sample']} | {r['workout_id']} | MAE {r['mae']:.2f}",
                    xlabel='recovery time [s]', ylabel='HR [bpm]')
@@ -187,6 +214,29 @@ def make_plots(records, curves, by_time, out):
         ax.legend()
         ax.grid(alpha=0.3)
     save_plot(fig, out / 'hrr_agreement.png')
+    # initial-state error and physiological parameter dependence
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+    axes[0].hist([r['initialization_error'] for r in records], bins=20, edgecolor='black')
+    axes[0].set(title='Initial-state error', xlabel='predicted HR(0) - target HR(0) [bpm]', ylabel='count')
+    axes[1].scatter([r['hr0'] for r in records], [r['d0']-r['hr0'] for r in records], alpha=0.65)
+    axes[1].axhline(0, linestyle='--', color='gray')
+    axes[1].set(title='Initial demand offset', xlabel='hr0 [bpm]', ylabel='d0 - hr0 [bpm]')
+    save_plot(fig, out / 'initialization.png')
+    values = np.array([[r[k] for k in PARAMETERS] for r in records], dtype=float)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        corr = np.corrcoef(values, rowvar=False) if len(values)>1 else np.full((len(PARAMETERS),len(PARAMETERS)),np.nan)
+    write_csv(out / 'parameter_correlations.csv', [dict(parameter=name, **{k: float(corr[i,j]) if np.isfinite(corr[i,j]) else None for j,k in enumerate(PARAMETERS)}) for i,name in enumerate(PARAMETERS)])
+    fig, ax = plt.subplots(figsize=(8,7))
+    im = ax.imshow(corr, vmin=-1, vmax=1, cmap='coolwarm')
+    ax.set_xticks(range(len(PARAMETERS)), PARAMETERS, rotation=45, ha='right')
+    ax.set_yticks(range(len(PARAMETERS)), PARAMETERS)
+    for i in range(len(PARAMETERS)):
+        for j in range(len(PARAMETERS)):
+            if np.isfinite(corr[i,j]):
+                ax.text(j,i,f'{corr[i,j]:.2f}',ha='center',va='center',fontsize=8)
+    fig.colorbar(im, ax=ax)
+    ax.set_title('Pearson correlations (descriptive, not identifiability proof)')
+    save_plot(fig, out / 'parameter_correlations.png')
     return subjects
 
 
@@ -241,6 +291,26 @@ def main():
         summary[f'{key}_mae'] = float(np.mean(np.abs(errors))) if errors else None
         summary[f'{key}_bias'] = float(np.mean(errors)) if errors else None
         summary[f'{key}_n'] = len(errors)
+    # keep all legacy metrics and add separate diagnostics
+    summary['initialization_mae'] = float(np.mean([abs(r['initialization_error']) for r in records]))
+    summary['initialization_bias'] = float(np.mean([r['initialization_error'] for r in records]))
+    summary['max_initialization_consistency_error'] = max(abs(r['initialization_consistency_error']) for r in records)
+    for seconds in (60,120):
+        key = f'hrr{seconds}'
+        errors = [r[f'{key}_shared_baseline_error'] for r in records if r[f'{key}_shared_baseline_error'] is not None]
+        summary[f'{key}_shared_baseline_mae'] = float(np.mean(np.abs(errors))) if errors else None
+    observed_rows = [r for r in records if r['n_observed_points']]
+    observed_n = sum(r['n_observed_points'] for r in observed_rows)
+    summary['n_observed_points'] = observed_n if any(r['n_observed_points'] is not None for r in records) else None
+    summary['observed_mae'] = sum(r['observed_mae']*r['n_observed_points'] for r in observed_rows)/observed_n if observed_n else None
+    summary['observed_rmse'] = float(np.sqrt(sum(r['observed_rmse']**2*r['n_observed_points'] for r in observed_rows)/observed_n)) if observed_n else None
+    summary['observed_bias'] = sum(r['observed_bias']*r['n_observed_points'] for r in observed_rows)/observed_n if observed_n else None
+    summary['onset_quality_groups'] = {}
+    for flag, label in ((True,'flagged'), (False,'unflagged')):
+        rows = [r for r in records if r['onset_review'] is flag]
+        points = sum(r['n_points'] for r in rows)
+        summary['onset_quality_groups'][label] = {'n_recordings':len(rows), 'n_points':points,
+            'mae':sum(r['mae']*r['n_points'] for r in rows)/points if points else None}
     (out / 'summary.json').write_text(json.dumps(summary, indent=4, allow_nan=False), encoding='utf-8')
     print(json.dumps(summary, indent=4))
     print('results saved to:', out)

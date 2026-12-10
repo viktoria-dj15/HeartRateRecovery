@@ -1,5 +1,5 @@
 from pathlib import Path
-#used for trainer test
+# used for trainer test
 import matplotlib.pyplot as plt
 import torch
 
@@ -65,49 +65,67 @@ def plot_recovery(
 ):
 
     # extract prediction and target
-    predicted_hr = output["predicted_hr"][
-        sample_idx
-    ].detach().cpu()
-
-    target_hr = batch["target_hr"][
-        sample_idx
-    ].detach().cpu()
-
+    predicted_hr = output["predicted_hr"][sample_idx].detach().cpu()
+    target_hr = batch["target_hr"][sample_idx].detach().cpu()
     times = batch["recovery_times"].detach().cpu()
-
-    mask = batch["recovery_mask"][
-        sample_idx
-    ].detach().cpu().bool()
+    mask = batch["recovery_mask"][sample_idx].detach().cpu().bool()
 
     # ignore invalid recovery samples
-    predicted_hr = predicted_hr.masked_fill(
-        ~mask, float("nan")
+    predicted_hr = predicted_hr.masked_fill(~mask, float("nan"))
+    target_hr = target_hr.masked_fill(~mask, float("nan"))
+
+    fig, (ax, residual_ax) = plt.subplots(
+        2, 1, figsize=(10, 7), sharex=True,
+        gridspec_kw={"height_ratios": [3, 1]}
     )
+    ax.plot(times, target_hr, label="target heart rate")
+    ax.plot(times, predicted_hr, linestyle="--", label="predicted heart rate")
 
-    target_hr = target_hr.masked_fill(
-        ~mask, float("nan")
-    )
+    # distinguish model initialization from the target at onset
+    if mask[0]:
+        ax.scatter(0, target_hr[0], marker="o", facecolors="none",
+                   edgecolors="black", zorder=5, label="target at onset")
+        ax.scatter(0, predicted_hr[0], marker="x", zorder=6,
+                   label="model initial HR")
+        if "hr0_raw" in batch:
+            raw_hr0 = batch["hr0_raw"][sample_idx].detach().cpu()
+            if torch.isfinite(raw_hr0):
+                ax.scatter(0, raw_hr0, marker="+", zorder=7, label="raw onset HR")
 
-    fig, ax = plt.subplots(figsize=(10, 5))
+    if "recovery_observed_mask" in batch:
+        observed = batch["recovery_observed_mask"][sample_idx].detach().cpu().bool() & mask
+        ax.scatter(times[observed], target_hr[observed], s=9, alpha=0.6,
+                   label="retained HR observations")
 
-    ax.plot(
-        times,
-        target_hr,
-        label="target heart rate"
-    )
+    # report hrr using each curve's own starting value, as in the v4 analysis
+    for seconds in (60, 120):
+        hits = torch.nonzero(torch.isclose(times, times.new_tensor(float(seconds))) & mask).flatten()
+        if len(hits) and mask[0]:
+            j = int(hits[0])
+            actual = float(target_hr[0] - target_hr[j])
+            estimate = float(predicted_hr[0] - predicted_hr[j])
+            ax.axvline(seconds, linestyle=":", alpha=0.5)
+            ax.scatter(times[j], target_hr[j], s=20)
+            ax.scatter(times[j], predicted_hr[j], s=20)
+            ax.annotate(f"HRR{seconds}: {actual:.1f} / {estimate:.1f} bpm\nerror: {estimate-actual:+.1f}",
+                        (seconds, 0.98), xycoords=("data", "axes fraction"),
+                        xytext=(4, -4), textcoords="offset points", va="top", fontsize=8)
+            residual_ax.axvline(seconds, linestyle=":", alpha=0.5)
 
-    ax.plot(
-        times,
-        predicted_hr,
-        linestyle="--",
-        label="predicted heart rate"
-    )
-
-    ax.set_xlabel("recovery time [s]")
+    error = predicted_hr - target_hr
+    residual_ax.plot(times, error)
+    residual_ax.axhline(0, linestyle="--", color="gray", linewidth=1)
+    residual_ax.set_ylabel("error [bpm]")
+    residual_ax.set_xlabel("recovery time [s]")
+    residual_ax.grid(alpha=0.3)
     ax.set_ylabel("heart rate [bpm]")
-    ax.set_title("heart rate recovery")
-
-    ax.legend()
+    title = "heart rate recovery"
+    if "workout_id" in batch:
+        title += f" | {batch['workout_id'][sample_idx]}"
+    if "onset_review" in batch and bool(batch["onset_review"][sample_idx]):
+        title += " | onset QC flag"
+    ax.set_title(title)
+    ax.legend(loc="best", fontsize=8)
     ax.grid(alpha=0.3)
 
     finish_plot(fig, save_path, show)
@@ -122,36 +140,19 @@ def plot_demand(
 ):
 
     # extract latent physiological demand
-    demand = output["predicted_d"][
-        sample_idx
-    ].detach().cpu()
-
+    demand = output["predicted_d"][sample_idx].detach().cpu()
     times = batch["recovery_times"].detach().cpu()
+    mask = batch["recovery_mask"][sample_idx].detach().cpu().bool()
+    demand = demand.masked_fill(~mask, float("nan"))
 
-    mask = batch["recovery_mask"][
-        sample_idx
-    ].detach().cpu().bool()
-
-    demand = demand.masked_fill(
-        ~mask, float("nan")
-    )
-
-    recovery_demand = output["parameters"][
-        "recovery_demand"
-    ][sample_idx].detach().cpu().item()
+    recovery_demand = output["parameters"]["recovery_demand"][sample_idx].detach().cpu().item()
 
     fig, ax = plt.subplots(figsize=(10, 5))
-
-    ax.plot(
-        times,
-        demand,
-        label="latent demand"
-    )
-
+    ax.plot(times, demand, label="latent demand")
     ax.axhline(
         recovery_demand,
         linestyle="--",
-        label="target recovery demand"
+        label="estimated steady-state recovery demand"
     )
 
     ax.set_xlabel("recovery time [s]")
