@@ -712,8 +712,244 @@ def plot_filtered_samples(root, samples, audit, c, out, n):
     print('Filter plots:', out, '| generated:', len(selected))
 
 
+# v5.1b: conservative screening of residual artifacts in existing v5.1a data.
+# thresholds are experimental screening criteria, not clinical limits.
+CRITICAL_QC = dict(jump_bpm=25.0, jump_s=3.0, rise_bpm=30.0,
+                   rise_window_s=10.0, excursion_bpm=30.0,
+                   excursion_window_s=15.0, anchor_tolerance_bpm=8.0,
+                   terminal_shift_bpm=25.0)
+
+
+def critical_artifact_review(sample):
+    """screen retained observations, not differences created by interpolation.
+
+    recovery observations are used only for retrospective training-data qc.
+    this function never changes a sample or supplies features to the model.
+    """
+    q = CRITICAL_QC
+    ct = np.asarray(sample['t_context'], dtype=float)
+    ch = np.asarray(sample['x_dynamic'][:, 0], dtype=float)
+    rt = np.asarray(sample['t_recovery'], dtype=float)
+    rh = np.asarray(sample['y'][:, 0], dtype=float)
+    cm = np.asarray(sample['context_observed_mask'], dtype=bool)
+    rm = np.asarray(sample['recovery_observed_mask'], dtype=bool)
+    t = np.r_[ct[cm], rt[rm]]
+    h = np.r_[ch[cm], rh[rm]]
+    if not np.isfinite(t).all() or not np.isfinite(h).all() or np.any(np.diff(t) <= 0):
+        raise ValueError(f"invalid retained observations: {sample['workout_id']}")
+    reasons, events = [], []
+
+    def flag(reason, start, end, magnitude):
+        if reason not in reasons:
+            reasons.append(reason)
+        events.append(dict(reason=reason, start_s=float(start), end_s=float(end),
+                           magnitude_bpm=float(magnitude)))
+
+    # rapid jumps: examine all retained consecutive pairs, including the phase boundary
+    dt, dh = np.diff(t), np.diff(h)
+    fast = (dt <= q['jump_s']) & (np.abs(dh) > q['jump_bpm'])
+    for i in np.flatnonzero(fast):
+        phase = 'context' if t[i+1] < 0 else ('recovery' if t[i] >= 0 else 'transition')
+        flag(f'rapid_jump_{phase}', t[i], t[i+1], abs(dh[i]))
+
+    # a large early rise is a review flag, not evidence by itself of a sensor error
+    early = (rt > 0) & (rt <= q['rise_window_s']) & rm
+    rise = float('nan')
+    if early.any():
+        rise = float(rh[early].max() - float(sample['hr0']))
+        if rise > q['rise_bpm']:
+            flag('large_early_recovery_rise', 0, rt[early][np.argmax(rh[early])], rise)
+
+    # large, short excursion with a return to a similar observed level
+    # anchor pairs must be close in time; use actual observed intermediate points
+    for i in range(len(t)-2):
+        stop = np.searchsorted(t, t[i]+q['excursion_window_s'], side='right')
+        for j in range(i+2, stop):
+            if abs(h[j]-h[i]) > q['anchor_tolerance_bpm']:
+                continue
+            mid = h[i+1:j]
+            magnitude = max(float(mid.max()-max(h[i],h[j])),
+                            float(min(h[i],h[j])-mid.min()))
+            if magnitude > q['excursion_bpm']:
+                phase = 'context' if t[j] < 0 else ('recovery' if t[i] >= 0 else 'transition')
+                flag(f'large_returning_excursion_{phase}', t[i], t[j], magnitude)
+                break
+
+    # terminal instability: compare a stable earlier segment with the onset.
+    # this is deliberately a flag only; a real change in exertion is possible.
+    past = (t >= -30) & (t < -10)
+    last = (t >= -10) & (t < 0)
+    shift = float('nan')
+    if past.sum() >= 5 and last.sum() >= 3:
+        earlier = h[past]
+        shift = abs(float(sample['hr0']) - float(np.median(earlier)))
+        if (np.ptp(earlier) <= 15.0 and shift > q['terminal_shift_bpm']
+                and abs(float(np.median(h[last]))-float(np.median(earlier))) > 15.0):
+            flag('terminal_shift_from_stable_history', -30, 0, shift)
+    if not np.isfinite(float(sample['hr0'])):
+        raise ValueError(f"nonfinite hr0: {sample['workout_id']}")
+    return dict(ID=str(sample['subject_id']), ID_test=str(sample['workout_id']),
+                critical_candidate=bool(reasons), critical_reasons=';'.join(reasons),
+                event_count=len(events), events_json=json.dumps(events),
+                max_rapid_jump_bpm=float(np.abs(dh[dt <= q['jump_s']]).max()) if np.any(dt <= q['jump_s']) else 0.0,
+                early_rise_bpm=rise, terminal_shift_bpm=shift,
+                hr0=float(sample['hr0']), input_qc_flag=bool(sample['onset_review']),
+                context_observed_fraction=float(cm.mean()), recovery_observed_fraction=float(rm.mean()))
+
+
+def plot_critical_candidate(sample, row, out):
+    """plot all training candidates, including excursions later in recovery."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    ct, rt = sample['t_context'], sample['t_recovery']
+    ch, rh = sample['x_dynamic'][:,0], sample['y'][:,0]
+    cm, rm = sample['context_observed_mask'], sample['recovery_observed_mask']
+    events = json.loads(row['events_json'])
+    fig, axes = plt.subplots(2, 1, figsize=(12, 8))
+    for ax in axes:
+        ax.plot(ct, ch, color='tab:blue', label='processed context')
+        ax.plot(rt, rh, color='tab:orange', label='unchanged recovery target')
+        ax.scatter(ct[cm], ch[cm], s=6, color='tab:blue', label='retained context observations')
+        ax.scatter(rt[rm], rh[rm], s=6, color='tab:orange', label='retained recovery observations')
+        ax.scatter([0], [sample['hr0']], color='tab:green', zorder=5, label='model hr0')
+        ax.axvline(0, color='black', linestyle='--', linewidth=1)
+        for event in events:
+            ax.axvspan(event['start_s'], event['end_s'], color='tab:red', alpha=.12)
+        ax.set(xlabel='time relative to recovery [s]', ylabel='hr [bpm]')
+        ax.grid(alpha=.2)
+    axes[0].legend(loc='best', fontsize=8)
+    axes[0].set_title(f"{row['ID_test']} | {row['critical_reasons']}", fontsize=9, wrap=True)
+    # zoom to the union of flagged intervals, with the onset visible
+    lo = max(float(ct[0]), min(-30., min(e['start_s'] for e in events)-5))
+    hi = min(float(rt[-1]), max(30., max(e['end_s'] for e in events)+5))
+    axes[1].set_xlim(lo, hi)
+    local = np.r_[ch[(ct>=lo)&(ct<=hi)], rh[(rt>=lo)&(rt<=hi)], sample['hr0']]
+    axes[1].set_ylim(local.min()-5, local.max()+5)
+    axes[1].set_title('flagged intervals (red); review before excluding')
+    fig.tight_layout()
+    fig.savefig(out, dpi=130)
+    plt.close(fig)
+
+
+def run_critical_qc(source, out, approved=None):
+    """reuse v5.1a data without rerunning or altering its preprocessing."""
+    import shutil
+    import hashlib
+    source, out = Path(source), Path(out)
+    if source.resolve() == out.resolve():
+        raise ValueError('critical qc output must differ from source')
+    if out.exists() and any((out/f'{k}.npz').exists() for k in ('train','val','test')):
+        raise ValueError('output already contains a dataset; use a new folder to avoid overwriting')
+    splits = {k:read_dataset(source/f'{k}.npz') for k in ('train','val','test')}
+    seen_ids = set()
+    subject_sets = {}
+    for k, samples in splits.items():
+        if not samples:
+            raise ValueError(f'empty source split: {k}')
+        subject_sets[k] = {str(s['subject_id']) for s in samples}
+        for s in samples:
+            if str(s.get('preprocessing_version')) != 'v5.1a' or not set(V5_REQUIRED) <= set(s):
+                raise ValueError('critical qc requires complete v5.1a source data')
+            key = str(s['workout_id'])
+            if key in seen_ids:
+                raise ValueError(f'duplicate source workout: {key}')
+            seen_ids.add(key)
+    if any(subject_sets[a]&subject_sets[b] for a,b in (('train','val'),('train','test'),('val','test'))):
+        raise ValueError('overlapping source subjects')
+    # only training recordings are screened; validation and test stay untouched
+    train = splits['train']
+    rows = pd.DataFrame([critical_artifact_review(s) for s in train])
+    candidates = rows[rows.critical_candidate].copy()
+    # bind manual review to the exact source and screening thresholds
+    fingerprint = hashlib.sha256()
+    for k in ('train','val','test'):
+        with (source/f'{k}.npz').open('rb') as f:
+            for chunk in iter(lambda:f.read(1024*1024), b''):
+                fingerprint.update(chunk)
+    fingerprint.update(json.dumps(CRITICAL_QC,sort_keys=True).encode())
+    review_id = fingerprint.hexdigest()
+    out.mkdir(parents=True,exist_ok=True)
+    if approved is None:
+        review_path = out/'critical_candidates.csv'
+        if review_path.exists():
+            raise ValueError('review CSV already exists; preserve your edits or use a new folder')
+        rows.to_csv(out/'critical_train_audit.csv',index=False)
+        candidates['review_id'] = review_id
+        candidates['exclude'] = ''
+        candidates['review_note'] = ''
+        candidates.to_csv(review_path,index=False)
+        plot_dir = out/'critical_plots'
+        plot_dir.mkdir(exist_ok=True)
+        lookup = {str(s['workout_id']):s for s in train}
+        for i,row in enumerate(candidates.to_dict('records'),1):
+            plot_critical_candidate(lookup[row['ID_test']], row, plot_dir/f'{i:03d}_{row["ID_test"]}.png')
+        print(f'Critical training candidates: {len(candidates)}/{len(train)}')
+        print('Review CSV:', review_path)
+        print('Plots:', plot_dir)
+        print('Set exclude to yes/no for every candidate. Add review_note for exclusions.')
+        print('No training dataset written in review mode.')
+        return
+
+    decisions = pd.read_csv(approved,dtype=str,keep_default_na=False)
+    required = {'ID_test','review_id','exclude','review_note'}
+    if not required <= set(decisions):
+        raise ValueError('invalid review CSV: missing decision columns')
+    if decisions.ID_test.duplicated().any() or set(decisions.ID_test)!=set(candidates.ID_test):
+        raise ValueError('review must contain exactly the current training candidates')
+    if not decisions.review_id.eq(review_id).all():
+        raise ValueError('review belongs to different data or thresholds; rerun review')
+    choice = decisions.exclude.str.strip().str.lower()
+    if not choice.isin(['yes','no']).all():
+        raise ValueError('set exclude to yes or no for every candidate before building')
+    if (choice.eq('yes') & decisions.review_note.str.strip().eq('')).any():
+        raise ValueError('provide a review_note for every approved exclusion')
+    excluded = set(decisions.loc[choice.eq('yes'),'ID_test'])
+    filtered = [s for s in train if str(s['workout_id']) not in excluded]
+    if not filtered:
+        raise ValueError('cannot exclude all training recordings')
+    # fit the normalizer on the retained training samples only
+    norm = fit_normalizer(filtered)
+    rows['excluded_from_train'] = rows.ID_test.isin(excluded)
+    rows = rows.merge(decisions[['ID_test','exclude','review_note']],on='ID_test',how='left',validate='one_to_one')
+    rows.to_csv(out/'critical_train_audit.csv',index=False)
+    rows[rows.excluded_from_train].to_csv(out/'excluded_train_recordings.csv',index=False)
+    save_dataset(filtered,out/'train.npz')
+    for k in ('val','test'):
+        shutil.copy2(source/f'{k}.npz',out/f'{k}.npz')
+    (out/'normalizer.json').write_text(json.dumps(norm,indent=2))
+    if (source/'config.json').is_file():
+        shutil.copy2(source/'config.json',out/'config.json')
+    if (source/'physionet_audit.csv').is_file():
+        audit = pd.read_csv(source/'physionet_audit.csv',dtype={'ID':str,'ID_test':str})
+        audit['excluded_critical_train'] = audit.ID_test.isin(excluded)
+        audit.loc[audit.excluded_critical_train,'v5_included'] = False
+        audit.to_csv(out/'physionet_audit.csv',index=False)
+    actual = dict(train=filtered,val=splits['val'],test=splits['test'])
+    (out/'subject_split.json').write_text(json.dumps({k:sorted({str(s['subject_id']) for s in v}) for k,v in actual.items()},indent=2))
+    summary = dict(source=str(source),review_id=review_id,thresholds=CRITICAL_QC,
+                   training_before=len(train),training_candidates=len(candidates),
+                   training_excluded=len(excluded),training_after=len(filtered),
+                   val=len(splits['val']),test=len(splits['test']),
+                   excluded_workouts=sorted(excluded),
+                   training_subjects_removed=sorted(subject_sets['train']-{str(s['subject_id']) for s in filtered}))
+    (out/'critical_qc_summary.json').write_text(json.dumps(summary,indent=2))
+    # verify unchanged evaluation data and preserved order of remaining training data
+    for k in ('val','test'):
+        if (source/f'{k}.npz').read_bytes() != (out/f'{k}.npz').read_bytes():
+            raise RuntimeError(f'{k} dataset changed unexpectedly')
+    if [str(s['workout_id']) for s in read_dataset(out/'train.npz')] != [str(s['workout_id']) for s in filtered]:
+        raise RuntimeError('filtered training order mismatch')
+    batch = next(iter(make_dataloaders(actual,norm)['train']))
+    print(json.dumps(summary,indent=2))
+    print({k:tuple(v.shape) for k,v in batch.items() if torch.is_tensor(v)})
+    print('Filtered dataset saved:',out)
+
+
 def main():
     p=argparse.ArgumentParser()
+    p.add_argument('--critical-source',type=Path,help='existing v5.1a dataset; review mode unless approved CSV supplied')
+    p.add_argument('--approved-exclusions',type=Path,help='completed critical_candidates.csv')
     p.add_argument('--root',type=Path,default=Path('data/raw/physionet'))
     p.add_argument('--out',type=Path,default=Path('data/processed_variable_v5'))
     p.add_argument('--reference-dir',type=Path,default=Path('data/processed_variable'))
@@ -729,6 +965,13 @@ def main():
     p.add_argument('--spike-window-s',type=float,default=15.0)
     p.add_argument('--spike-baseline-tol',type=float,default=15.0)
     args=p.parse_args()
+    if args.critical_source is not None:
+        if args.exclude_flagged_train or args.polar_root or args.plot_samples:
+            p.error('critical qc is separate from the original preprocessing options')
+        run_critical_qc(args.critical_source,args.out,args.approved_exclusions)
+        return
+    if args.approved_exclusions is not None:
+        p.error('--approved-exclusions requires --critical-source')
     if args.plot_samples < 0:
         p.error('--plot-samples must be nonnegative')
     c=DataConfig(dt=args.dt,max_gap_s=args.max_gap_s,
