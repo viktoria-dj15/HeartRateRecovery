@@ -27,6 +27,7 @@ class Trainer:
         self.lambda_z = config.LAMBDA_EMBEDDING
         self.lambda_bias = config.LAMBDA_BIAS
         self.lambda_dynamics = config.LAMBDA_DYNAMICS
+        self.lambda_hrr = config.LAMBDA_HRR
         self.dynamics_huber_delta = config.DYNAMICS_HUBER_DELTA
 
         # preserve existing history keys and log loss contributions
@@ -71,6 +72,7 @@ class Trainer:
             lambda_z=self.lambda_z,
             lambda_bias=self.lambda_bias,
             lambda_dynamics=self.lambda_dynamics,
+            lambda_hrr=self.lambda_hrr,
             dynamics_huber_delta=self.dynamics_huber_delta,
             recovery_times=batch['recovery_times'],
             return_components=True
@@ -142,8 +144,14 @@ class Trainer:
             'val_loss': val_loss,
             'history': self.history,
             'loss_weights': {'embedding': self.lambda_z, 'bias': self.lambda_bias,
-                             'dynamics': self.lambda_dynamics},
-            'dynamics_penalty': 'huber',
+                             'dynamics': self.lambda_dynamics, 'hrr': self.lambda_hrr},
+            'loss_experiment': config.LOSS_EXPERIMENT,
+            'dynamics_penalty': 'multiscale_huber',
+            'dynamics_scales': list(config.DYNAMICS_SCALES),
+            'dynamics_tolerance': config.DYNAMICS_TOLERANCE,
+            'dynamics_reference_interval': config.DYNAMICS_REFERENCE_INTERVAL,
+            'hrr_times': list(config.HRR_TIMES),
+            'hrr_tolerance': config.HRR_TOLERANCE,
             'dynamics_huber_delta': self.dynamics_huber_delta,
             'recent_pooling_windows': list(config.RECENT_POOLING_WINDOWS)
         }, path)
@@ -152,6 +160,9 @@ class Trainer:
             patience=config.PATIENCE, checkpoint_path='checkpoints/best_model.pt'):
         if num_epochs < 1 or patience < 1:
             raise ValueError('invalid training configuration')
+        print(f'loss experiment: {config.LOSS_EXPERIMENT} | '
+              f'bias: {self.lambda_bias} | multiscale: {self.lambda_dynamics} | '
+              f'hrr: {self.lambda_hrr}', flush=True)
         best_val_loss = float('inf')
         best_model_state = None
         best_optimizer_state = None
@@ -180,8 +191,16 @@ class Trainer:
                       f'abs bias: {self.history[f"{split}_mean_absolute_observed_bias"][-1]:.4f} | '
                       f'dynamics (raw): {self.history[f"{split}_dynamics_loss"][-1]:.4f} | '
                       f'dynamics (huber): {self.history[f"{split}_dynamics_huber_loss"][-1]:.4f} | '
-                      f'weighted dynamics: {self.history[f"{split}_weighted_dynamics"][-1]:.4f}',
+                      f'multiscale: {self.history[f"{split}_multiscale_dynamics_loss"][-1]:.4f} | '
+                      f'weighted multiscale: {self.history[f"{split}_weighted_dynamics"][-1]:.4f} | '
+                      f'hrr: {self.history[f"{split}_hrr_loss"][-1]:.4f} | '
+                      f'weighted hrr: {self.history[f"{split}_weighted_hrr"][-1]:.4f}',
                       flush=True)
+                print('  ' + split + ' | coverage: ' + ' | '.join(
+                    f'{key}={self.history[f"{split}_{key}"][-1]:.1%}'
+                    for key in ('dynamics_10s_coverage', 'dynamics_20s_coverage',
+                                'dynamics_30s_coverage', 'hrr_60s_coverage', 'hrr_120s_coverage')
+                ), flush=True)
             self.scheduler.step(val_loss)
 
             if val_loss < best_val_loss:

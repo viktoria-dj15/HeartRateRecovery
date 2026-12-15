@@ -1,3 +1,5 @@
+import os
+
 # reproducibility
 RANDOM_SEED = 42
 
@@ -22,8 +24,23 @@ ODE_STEP_SIZE = 0.5
 # loss function
 LAMBDA_EMBEDDING = 0.001
 LAMBDA_BIAS = 0.5
-LAMBDA_DYNAMICS = 0.1
+# select the loss experiment without changing the architecture
+LOSS_EXPERIMENT = os.environ.get('HRR_EXPERIMENT', 'v5.5a').lower()
+LOSS_EXPERIMENTS = {
+    'v5.5a': (0.5, 0.0),
+    'v5.5b': (0.0, 0.5),
+    'v5.5ab': (0.5, 0.5),
+    'v5.3_control': (0.0, 0.0),
+}
+if LOSS_EXPERIMENT not in LOSS_EXPERIMENTS:
+    raise ValueError(f'unknown HRR_EXPERIMENT: {LOSS_EXPERIMENT}')
+LAMBDA_DYNAMICS, LAMBDA_HRR = LOSS_EXPERIMENTS[LOSS_EXPERIMENT]
 DYNAMICS_HUBER_DELTA = 5.0  # bpm of change over the reference 10 s interval
+DYNAMICS_SCALES = (10, 20, 30)  # seconds
+DYNAMICS_TOLERANCE = 2.0  # seconds
+DYNAMICS_REFERENCE_INTERVAL = 10.0  # seconds
+HRR_TIMES = (60, 120)  # seconds
+HRR_TOLERANCE = 5.0  # seconds
 
 # training
 LEARNING_RATE = 0.0003

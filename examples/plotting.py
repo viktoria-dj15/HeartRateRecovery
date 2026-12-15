@@ -61,7 +61,10 @@ def plot_loss(history, save_path=None, show=True):
             ('mean_absolute_observed_bias', 'mean absolute bias [bpm]'),
             ('dynamics_loss', 'raw dynamics loss [bpm²]'),
             ('dynamics_huber_loss', 'huber dynamics loss [bpm²]'),
-            ('weighted_dynamics', 'weighted dynamics loss [bpm²]')]
+            ('weighted_dynamics', 'weighted dynamics loss [bpm²]'),
+            ('multiscale_dynamics_loss', 'multiscale huber loss [bpm²]'),
+            ('hrr_loss', 'hrr anchor mse [bpm²]'),
+            ('weighted_hrr', 'weighted hrr loss [bpm²]')]
     available = [(k, label) for k, label in keys
                  if 'train_' + k in history and 'val_' + k in history]
     if available:
