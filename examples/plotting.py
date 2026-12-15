@@ -55,6 +55,32 @@ def plot_loss(history, save_path=None, show=True):
 
     finish_plot(fig, save_path, show)
 
+    # keep the original plot and save a separate component figure
+    keys = [('hr_mse', 'observed mse [bpm²]'),
+            ('bias_loss', 'bias loss [bpm²]'),
+            ('mean_absolute_observed_bias', 'mean absolute bias [bpm]'),
+            ('dynamics_loss', 'raw dynamics loss [bpm²]'),
+            ('dynamics_huber_loss', 'huber dynamics loss [bpm²]'),
+            ('weighted_dynamics', 'weighted dynamics loss [bpm²]')]
+    available = [(k, label) for k, label in keys
+                 if 'train_' + k in history and 'val_' + k in history]
+    if available:
+        fig, axes = plt.subplots(len(available), 1, figsize=(9, 3*len(available)),
+                                 sharex=True, squeeze=False)
+        for ax, (key, label) in zip(axes[:, 0], available):
+            for split in ('train', 'val'):
+                values = history[f'{split}_{key}']
+                ax.plot(range(1, len(values)+1), values, label=split)
+            ax.set_ylabel(label)
+            ax.legend()
+            ax.grid(alpha=0.3)
+        axes[-1, 0].set_xlabel('epoch')
+        component_path = None
+        if save_path is not None:
+            p = Path(save_path)
+            component_path = p.with_name(p.stem + '_components' + p.suffix)
+        finish_plot(fig, component_path, show)
+
 
 def plot_recovery(
     output,

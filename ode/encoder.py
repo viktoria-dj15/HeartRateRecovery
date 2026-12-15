@@ -1,12 +1,14 @@
-"""SSO encoder: static subject features and observed current-test history."""
+"""sso encoder: static features and multiscale current-test history."""
 import torch
 from torch import nn
 from .modules_cnn import CNNEncoder
 from .modules_dense_nn import DenseNN
+from .config import RECENT_POOLING_WINDOWS
 
 
 class Encoder(nn.Module):
-    def __init__(self, static_input_dim=4, dynamic_input_dim=2,static_embedding_dim=8, dynamic_embedding_dim=8,
+    def __init__(self, static_input_dim=4, dynamic_input_dim=2,
+                 static_embedding_dim=8, dynamic_embedding_dim=8,
                  cnn_channels=(16, 16, 32, 32, 32, 32), kernel_size=6):
         super().__init__()
         if kernel_size < 2 or not cnn_channels:
@@ -14,15 +16,15 @@ class Encoder(nn.Module):
         self.static_input_dim = static_input_dim
         self.dynamic_input_dim = dynamic_input_dim
         self.static_encoder = DenseNN(static_input_dim, 32, 16, static_embedding_dim)
-        self.dynamic_encoder = CNNEncoder(dynamic_input_dim, *cnn_channels, dim_output_embedding=dynamic_embedding_dim, kernel_size=kernel_size)
+        self.dynamic_encoder = CNNEncoder(
+            dynamic_input_dim, *cnn_channels,
+            dim_output_embedding=dynamic_embedding_dim, kernel_size=kernel_size,
+            recent_windows=RECENT_POOLING_WINDOWS)
         self.dim_embedding = static_embedding_dim + dynamic_embedding_dim
 
     def forward(self, subject_info, history, history_lengths):
-        """subject_info: (B,4); history: (B,L,2); lengths: (B,).
-
-        History contains only observed, normalized HR and binary activity,
-        sampled at 1 Hz, right padded. Lengths count valid samples.
-        """
+        # history: normalized hr and binary activity on the 1 hz context grid
+        # lengths count valid grid samples, including interpolated context
         if subject_info.ndim != 2 or subject_info.shape[1] != self.static_input_dim:
             raise ValueError('Invalid subject_info shape')
         if history.ndim != 3 or history.shape[2] != self.dynamic_input_dim:

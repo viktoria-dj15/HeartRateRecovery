@@ -1,5 +1,3 @@
-# changing hyperparameters without touching the modules directly
-
 # reproducibility
 RANDOM_SEED = 42
 
@@ -15,27 +13,24 @@ STATIC_EMBEDDING_DIM = 8
 DYNAMIC_EMBEDDING_DIM = 8
 CNN_CHANNELS = (16, 16, 32, 32, 32, 32)
 KERNEL_SIZE = 6
-
-# total embedding
-DIM_EMBEDDING = (
-    STATIC_EMBEDDING_DIM
-    + DYNAMIC_EMBEDDING_DIM
-)
+RECENT_POOLING_WINDOWS = (60, 30)  # samples on the 1 hz context grid
+DIM_EMBEDDING = STATIC_EMBEDDING_DIM + DYNAMIC_EMBEDDING_DIM
 
 # ode solver
 ODE_STEP_SIZE = 0.5
 
 # loss function
 LAMBDA_EMBEDDING = 0.001
+LAMBDA_BIAS = 0.5
+LAMBDA_DYNAMICS = 0.1
+DYNAMICS_HUBER_DELTA = 5.0  # bpm of change over the reference 10 s interval
 
 # training
 LEARNING_RATE = 0.0003
 LR_GAMMA = 0.5
 LR_PATIENCE = 5
-
 NUM_EPOCHS = 100
 PATIENCE = 20
-
 BATCH_SIZE = 16
 
 # dataset split

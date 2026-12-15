@@ -84,6 +84,9 @@ def analyze(model, loader, samples, device):
                 row['observed_mae'] = None
                 row['observed_rmse'] = None
                 row['observed_bias'] = None
+                row['absolute_observed_bias'] = None
+                row['observed_dynamics_loss'] = None
+                row['observed_dynamics_pairs'] = 0
                 if 'recovery_observed_mask' in batch:
                     observed = batch['recovery_observed_mask'][i].cpu().numpy().astype(bool) & valid
                     observed_error = pred[i, observed] - target[i, observed]
@@ -92,6 +95,14 @@ def analyze(model, loader, samples, device):
                         row['observed_mae'] = float(np.abs(observed_error).mean())
                         row['observed_rmse'] = float(np.sqrt(np.mean(observed_error**2)))
                         row['observed_bias'] = float(observed_error.mean())
+                        row['absolute_observed_bias'] = abs(row['observed_bias'])
+                    # same consecutive-observation dynamics diagnostic as v5.2c
+                    endpoints = np.flatnonzero(batch['recovery_observed_mask'][i].cpu().numpy().astype(bool) & mask[i])
+                    if len(endpoints) > 1:
+                        residual = pred[i, endpoints] - target[i, endpoints]
+                        changes = np.diff(residual) * (10.0 / np.diff(times[endpoints]))
+                        row['observed_dynamics_loss'] = float(np.mean(changes**2))
+                        row['observed_dynamics_pairs'] = len(endpoints) - 1
                 for name in PARAMETERS:
                     row[name] = float(output['parameters'][name][i].item())
                 row['tau_d_s'] = float(60 * np.exp(-row['B']))
@@ -305,6 +316,27 @@ def main():
     summary['observed_mae'] = sum(r['observed_mae']*r['n_observed_points'] for r in observed_rows)/observed_n if observed_n else None
     summary['observed_rmse'] = float(np.sqrt(sum(r['observed_rmse']**2*r['n_observed_points'] for r in observed_rows)/observed_n)) if observed_n else None
     summary['observed_bias'] = sum(r['observed_bias']*r['n_observed_points'] for r in observed_rows)/observed_n if observed_n else None
+    # recording-weighted bias and dynamics diagnostics
+    abs_bias = np.asarray([r['absolute_observed_bias'] for r in observed_rows])
+    summary['mean_absolute_observed_bias'] = float(abs_bias.mean()) if len(abs_bias) else None
+    summary['observed_bias_loss'] = float(np.mean(abs_bias**2)) if len(abs_bias) else None
+    summary['observed_bias_abs_gt_5_n'] = int((abs_bias > 5).sum())
+    summary['observed_bias_abs_gt_10_n'] = int((abs_bias > 10).sum())
+    dynamics = [r['observed_dynamics_loss'] for r in records if r['observed_dynamics_loss'] is not None]
+    summary['observed_dynamics_loss'] = float(np.mean(dynamics)) if dynamics else None
+    summary['observed_dynamics_pairs'] = sum(r['observed_dynamics_pairs'] for r in records)
+    summary['tau_d_std_s'] = float(np.std([r['tau_d_s'] for r in records]))
+    for seconds in (60, 120):
+        key = f'hrr{seconds}'
+        paired = [r for r in records if r[f'{key}_true'] is not None]
+        true = np.asarray([r[f'{key}_true'] for r in paired])
+        pred = np.asarray([r[f'{key}_pred'] for r in paired])
+        summary[f'{key}_std_ratio'] = float(pred.std()/true.std()) if len(true) > 1 and true.std() > 0 else None
+    if len(abs_bias):
+        fig, ax = plt.subplots(figsize=(8, 4))
+        ax.hist(abs_bias, bins=20, edgecolor='black')
+        ax.set(xlabel='absolute observed recording bias [bpm]', ylabel='count')
+        save_plot(fig, out / 'absolute_observed_bias.png')
     summary['onset_quality_groups'] = {}
     for flag, label in ((True,'flagged'), (False,'unflagged')):
         rows = [r for r in records if r['onset_review'] is flag]

@@ -1,230 +1,177 @@
+import math
 
 import torch
+import torch.nn.functional as F
 
-from ode.config import LAMBDA_EMBEDDING
+from ode.config import (LAMBDA_EMBEDDING, LAMBDA_BIAS, LAMBDA_DYNAMICS,
+                        DYNAMICS_HUBER_DELTA)
 
 
-def masked_mse(
-    predicted_hr,
-    target_hr,
-    recovery_mask
-):
+def observed_residuals(predicted_hr, target_hr, recovery_mask):
 
     # validate input dimensions
-    if (
-        predicted_hr.ndim != 2
-        or predicted_hr.shape != target_hr.shape
-    ):
-        raise ValueError(
-            "predicted_hr and target_hr must "
-            "have the same (B, T) shape"
-        )
-
+    if predicted_hr.ndim != 2 or predicted_hr.shape != target_hr.shape:
+        raise ValueError('predicted_hr and target_hr must have the same (B, T) shape')
     if recovery_mask.shape != predicted_hr.shape:
-        raise ValueError(
-            "recovery_mask must have shape (B, T)"
-        )
+        raise ValueError('recovery_mask must have shape (B, T)')
+    if predicted_hr.shape[0] == 0 or predicted_hr.shape[1] < 2:
+        raise ValueError('at least one test and one future sample are required')
 
-    if (
-        predicted_hr.shape[0] == 0
-        or predicted_hr.shape[1] < 2
-    ):
-        raise ValueError(
-            "at least one test and one future "
-            "sample are required"
-        )
-
-    # create mask of valid recovery samples
-    valid = recovery_mask.to(
-        device=predicted_hr.device,
-        dtype=torch.bool
-    ).clone()
-
-    # exclude the known initial heart rate
+    # exclude the supplied initial condition and non-observed targets
+    valid = recovery_mask.to(device=predicted_hr.device, dtype=torch.bool).clone()
     valid[:, 0] = False
-
-    # count valid samples for each test
     counts = valid.sum(dim=1)
-
     if torch.any(counts == 0):
-        raise ValueError(
-            "each test must contain at least "
-            "one valid future sample"
-        )
+        raise ValueError('each test must contain at least one valid future sample')
 
-    # move targets to prediction device and dtype
-    target_hr = target_hr.to(
-        device=predicted_hr.device,
-        dtype=predicted_hr.dtype
-    )
+    target_hr = target_hr.to(device=predicted_hr.device, dtype=predicted_hr.dtype)
+    if not torch.isfinite(predicted_hr[valid]).all() or not torch.isfinite(target_hr[valid]).all():
+        raise ValueError('valid heart rate values must be finite')
 
-    # validate heart rate values
-    if (
-        not torch.isfinite(predicted_hr[valid]).all()
-        or not torch.isfinite(target_hr[valid]).all()
-    ):
-        raise ValueError(
-            "valid heart rate values must be finite"
-        )
-
-    # replace padded values before subtraction
-    pred = predicted_hr.masked_fill(
-        ~valid, 0.0
-    )
-
-    target = target_hr.masked_fill(
-        ~valid, 0.0
-    )
-
-    # calculate squared prediction error
-    squared_error = (pred - target).square()
-
-    # calculate mse separately for each test
-    mse_per_test = (
-        squared_error.sum(dim=1) / counts
-    )
-
-    # give every test equal weight
-    return mse_per_test.mean()
-
-
-def dynamics_loss(
-    predicted_hr,
-    target_hr,
-    recovery_mask,
-    lag=10
-):
-
-    # compare heart rate changes over 10 seconds at 1 hz
-    if predicted_hr.shape[1] <= lag:
-        return predicted_hr.new_zeros(())
-
-    valid = recovery_mask.to(
-        device=predicted_hr.device,
-        dtype=torch.bool
-    )
-
-    target_hr = target_hr.to(
-        device=predicted_hr.device,
-        dtype=predicted_hr.dtype
-    )
-
-    # replace padded values before calculating differences
+    # mask before subtraction and give each recording equal weight
     pred = predicted_hr.masked_fill(~valid, 0.0)
     target = target_hr.masked_fill(~valid, 0.0)
+    return pred - target, counts
 
-    # calculate predicted and measured heart rate changes
-    predicted_change = (
-        pred[:, lag:] - pred[:, :-lag]
-    )
 
-    target_change = (
-        target[:, lag:] - target[:, :-lag]
-    )
+def masked_mse(predicted_hr, target_hr, recovery_mask):
+    residual, counts = observed_residuals(predicted_hr, target_hr, recovery_mask)
+    return (residual.square().sum(dim=1) / counts).mean()
 
-    # keep intervals with two valid endpoints
-    valid_pairs = (
-        valid[:, lag:] & valid[:, :-lag]
-    )
 
-    # count valid intervals for each test
-    counts = valid_pairs.sum(dim=1)
+def bias_loss(predicted_hr, target_hr, recovery_mask):
+    residual, counts = observed_residuals(predicted_hr, target_hr, recovery_mask)
+    return (residual.sum(dim=1) / counts).square().mean()
 
-    valid_tests = counts > 0
 
-    if not valid_tests.any():
+def dynamics_loss(predicted_hr, target_hr, recovery_mask,
+                  recovery_times=None, reference_interval=10.0, huber_delta=None):
+
+    # compare consecutive observed endpoints using their elapsed time
+    if predicted_hr.ndim != 2 or target_hr.shape != predicted_hr.shape:
+        raise ValueError('predicted_hr and target_hr must have the same (B, T) shape')
+    if recovery_mask.shape != predicted_hr.shape:
+        raise ValueError('recovery_mask must have shape (B, T)')
+    if not math.isfinite(reference_interval) or reference_interval <= 0:
+        raise ValueError('reference_interval must be finite and positive')
+
+    if huber_delta is not None and (not math.isfinite(huber_delta) or huber_delta <= 0):
+        raise ValueError('huber_delta must be finite and positive')
+
+    _, n_times = predicted_hr.shape
+    if recovery_times is None:
+        # backwards-compatible default for the existing 1 hz grid
+        times = torch.arange(n_times, device=predicted_hr.device, dtype=predicted_hr.dtype)
+    else:
+        times = recovery_times.to(device=predicted_hr.device, dtype=predicted_hr.dtype)
+    if times.ndim != 1 or times.numel() != n_times:
+        raise ValueError('recovery_times must be a shared (T,) grid')
+    if not torch.isfinite(times).all() or not (times[1:] > times[:-1]).all():
+        raise ValueError('recovery_times must be finite and strictly increasing')
+
+    valid = recovery_mask.to(device=predicted_hr.device, dtype=torch.bool)
+    target = target_hr.to(device=predicted_hr.device, dtype=predicted_hr.dtype)
+    if not torch.isfinite(predicted_hr[valid]).all() or not torch.isfinite(target[valid]).all():
+        raise ValueError('observed heart rate values must be finite')
+
+    # find the preceding observed index for every time step, without using padding
+    indices = torch.arange(n_times, device=predicted_hr.device).expand_as(valid)
+    latest = torch.where(valid, indices, -1).cummax(dim=1).values
+    previous = torch.cat((torch.full_like(latest[:, :1], -1), latest[:, :-1]), dim=1)
+    pairs = valid & (previous >= 0)
+    previous = previous.clamp_min(0)
+
+    # compute differences of residuals at adjacent observed endpoints
+    residual = predicted_hr.masked_fill(~valid, 0.0) - target.masked_fill(~valid, 0.0)
+    previous_residual = residual.gather(1, previous)
+    elapsed = times.unsqueeze(0) - times[previous]
+    elapsed = torch.where(pairs, elapsed, torch.ones_like(elapsed))
+    scaled_error = (residual - previous_residual) * (reference_interval / elapsed)
+    # preserve the squared diagnostic and optionally use a robust penalty
+    if huber_delta is None:
+        pair_error = scaled_error.square()
+    else:
+        pair_error = F.huber_loss(
+            scaled_error, torch.zeros_like(scaled_error),
+            reduction='none', delta=huber_delta
+        )
+    pair_error = pair_error.masked_fill(~pairs, 0.0)
+
+    # normalize by pair count, then average over recordings with pairs
+    counts = pairs.sum(dim=1)
+    has_pairs = counts > 0
+    if not has_pairs.any():
         return predicted_hr.new_zeros(())
-
-    # calculate squared error of heart rate changes
-    squared_error = (
-        predicted_change - target_change
-    ).square()
-
-    squared_error = squared_error.masked_fill(
-        ~valid_pairs, 0.0
-    )
-
-    # give every test equal weight
-    mse_per_test = (
-        squared_error.sum(dim=1)[valid_tests]
-        / counts[valid_tests]
-    )
-
-    return mse_per_test.mean()
+    return (pair_error.sum(dim=1)[has_pairs] / counts[has_pairs]).mean()
 
 
 def embedding_regularization(embedding):
-
-    # validate embedding dimensions
-    if (
-        embedding.ndim != 2
-        or embedding.numel() == 0
-    ):
-        raise ValueError(
-            "embedding must be a nonempty "
-            "(B, embedding_dim) tensor"
-        )
-
+    if embedding.ndim != 2 or embedding.numel() == 0:
+        raise ValueError('embedding must be a nonempty (B, embedding_dim) tensor')
     if not torch.isfinite(embedding).all():
-        raise ValueError(
-            "embedding must be finite"
-        )
-
-    # calculate mean squared embedding magnitude
+        raise ValueError('embedding must be finite')
     return embedding.square().mean()
 
 
-def recovery_loss(
-    predicted_hr,
-    target_hr,
-    embedding,
-    recovery_mask,
-    lambda_z=LAMBDA_EMBEDDING
-):
+COMPONENT_KEYS = ('hr_mse', 'bias_loss', 'dynamics_loss', 'weighted_bias',
+                  'weighted_dynamics', 'weighted_embedding', 'mean_absolute_observed_bias',
+                  'dynamics_huber_loss')
 
-    # validate regularization coefficient
-    if not 0 <= lambda_z < float("inf"):
-        raise ValueError(
-            "lambda_z must be finite and nonnegative"
+
+def recovery_loss(predicted_hr, target_hr, embedding, recovery_mask,
+                  lambda_z=LAMBDA_EMBEDDING, recovery_times=None,
+                  return_components=False, lambda_bias=LAMBDA_BIAS,
+                  lambda_dynamics=LAMBDA_DYNAMICS,
+                  dynamics_huber_delta=DYNAMICS_HUBER_DELTA):
+    for name, value in (('lambda_z', lambda_z), ('lambda_bias', lambda_bias),
+                        ('lambda_dynamics', lambda_dynamics)):
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f'{name} must be finite and nonnegative')
+
+    # exclude t=0, padding and interpolated targets for absolute errors
+    residual, counts = observed_residuals(predicted_hr, target_hr, recovery_mask)
+    per_recording_bias = residual.sum(dim=1) / counts
+    hr_loss = (residual.square().sum(dim=1) / counts).mean()
+    b_loss = per_recording_bias.square().mean()
+
+    # preserve the v5.2c squared dynamics metric for comparison
+    with torch.no_grad():
+        delta_loss = dynamics_loss(predicted_hr, target_hr, recovery_mask,
+                                   recovery_times=recovery_times)
+
+    # use huber only for the optimized dynamics component
+    if lambda_dynamics > 0:
+        robust_delta_loss = dynamics_loss(
+            predicted_hr, target_hr, recovery_mask,
+            recovery_times=recovery_times, huber_delta=dynamics_huber_delta
         )
+    else:
+        with torch.no_grad():
+            robust_delta_loss = dynamics_loss(
+                predicted_hr, target_hr, recovery_mask,
+                recovery_times=recovery_times, huber_delta=dynamics_huber_delta
+            )
 
-    # calculate heart rate prediction loss
-    hr_loss = masked_mse(
-        predicted_hr,
-        target_hr,
-        recovery_mask
-    )
-
-    # calculate recovery dynamics loss
-    delta_loss = dynamics_loss(
-        predicted_hr,
-        target_hr,
-        recovery_mask
-    )
-
-    hr_loss = hr_loss + 0.5 * delta_loss
-
-    # allow training without regularization
     if lambda_z == 0:
-        return hr_loss
+        z_loss = predicted_hr.new_zeros(())
+    else:
+        if embedding is None or embedding.ndim != 2 or embedding.shape[0] != predicted_hr.shape[0]:
+            raise ValueError('embedding must have shape (B, embedding_dim)')
+        z_loss = embedding_regularization(embedding)
 
-    # validate embedding batch size
-    if (
-        embedding is None
-        or embedding.ndim != 2
-        or embedding.shape[0] != predicted_hr.shape[0]
-    ):
-        raise ValueError(
-            "embedding must have shape "
-            "(B, embedding_dim)"
-        )
-
-    # calculate embedding regularization
-    z_loss = embedding_regularization(
-        embedding
-    )
-
-    # calculate total loss
-    loss = hr_loss + lambda_z * z_loss
-
+    bias_term = lambda_bias * b_loss
+    dynamics_term = lambda_dynamics * robust_delta_loss
+    embedding_term = lambda_z * z_loss
+    loss = hr_loss + bias_term + dynamics_term + embedding_term
+    if return_components:
+        return loss, {
+            'hr_mse': hr_loss.detach(),
+            'bias_loss': b_loss.detach(),
+            'dynamics_loss': delta_loss.detach(),
+            'dynamics_huber_loss': robust_delta_loss.detach(),
+            'weighted_bias': bias_term.detach(),
+            'weighted_dynamics': dynamics_term.detach(),
+            'weighted_embedding': embedding_term.detach(),
+            'mean_absolute_observed_bias': per_recording_bias.abs().mean().detach(),
+        }
     return loss
