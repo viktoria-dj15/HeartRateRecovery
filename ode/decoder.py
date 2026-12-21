@@ -7,7 +7,7 @@ from .modules_dense_nn import DenseNN, PersonalizedScalarNN
 class Decoder(nn.Module):
     """decode a current-test embedding into recovery ode parameters."""
 
-    def __init__(self, dim_embedding=16):
+    def __init__(self, dim_embedding=16, biexponential=False):
         super().__init__()
         self.dim_embedding = dim_embedding
         self.parameter_bounds = {
@@ -18,6 +18,13 @@ class Decoder(nn.Module):
             'hr_min': (40.0, 90.0),
             'hr_max': (0.0, 1.0),
         }
+
+        self.biexponential = biexponential
+        if biexponential:
+            # Seconds. A positive gap fixes the ordering of the two components.
+            del self.parameter_bounds['B']
+            self.parameter_bounds.update(tau_fast_s=(2., 90.), tau_gap_s=(1., 270.),
+                                         fast_weight=(0., 1.))
 
         # reuse apple's bounded scalar networks
         self.ode_parameter_functions = nn.ModuleDict({
@@ -58,6 +65,9 @@ class Decoder(nn.Module):
         }
 
         # ensure that maximum heart rate exceeds initial heart rate
+        if self.biexponential:
+            params['tau_slow_s'] = params['tau_fast_s'] + params.pop('tau_gap_s')
+
         hr_max_lower = torch.maximum(
             hr0 + 10.0,
             torch.full_like(hr0, 140.0)

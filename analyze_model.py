@@ -103,9 +103,10 @@ def analyze(model, loader, samples, device):
                         changes = np.diff(residual) * (10.0 / np.diff(times[endpoints]))
                         row['observed_dynamics_loss'] = float(np.mean(changes**2))
                         row['observed_dynamics_pairs'] = len(endpoints) - 1
-                for name in PARAMETERS:
+                for name in output['parameters']:
                     row[name] = float(output['parameters'][name][i].item())
-                row['tau_d_s'] = float(60 * np.exp(-row['B']))
+                if 'B' in row:
+                    row['tau_d_s'] = float(60 * np.exp(-row['B']))
                 row['hr_max_minus_hr0'] = row['hr_max'] - row['hr0']
 
                 # use the same hrr definition as evaluation.py
@@ -194,13 +195,16 @@ def make_plots(records, curves, by_time, out):
         ax.grid(alpha=0.3)
     save_plot(fig, out / 'errors_over_time.png')
 
-    # 4. distributions of the eight learned physiological parameters
-    fig, axes = plt.subplots(2, 4, figsize=(16, 7))
-    for ax, name in zip(axes.flat, PARAMETERS):
+    # 4. distributions of decoded physiological parameters
+    names = PARAMETERS
+    if 'fast_weight' in records[0]:
+        names = tuple(k for k in PARAMETERS if k != 'B') + ('tau_fast_s', 'tau_slow_s', 'fast_weight')
+    fig, axes = plt.subplots(2, len(names)//2, figsize=(2*len(names), 7))
+    for ax, name in zip(axes.flat, names):
         values = [r[name] for r in records]
         ax.hist(values, bins=20, edgecolor='black')
         ax.axvline(np.median(values), linestyle='--', color='gray')
-        ax.set(title=name, ylabel='count', xlabel='bpm' if name in PARAMETERS[4:] else 'parameter value')
+        ax.set(title=name, ylabel='count', xlabel='bpm' if name in PARAMETERS[4:] else ('seconds' if name.startswith('tau_') else 'parameter value'))
     save_plot(fig, out / 'parameter_distributions.png')
 
     # 5. agreement between measured and predicted hrr
@@ -233,16 +237,16 @@ def make_plots(records, curves, by_time, out):
     axes[1].axhline(0, linestyle='--', color='gray')
     axes[1].set(title='Initial demand offset', xlabel='hr0 [bpm]', ylabel='d0 - hr0 [bpm]')
     save_plot(fig, out / 'initialization.png')
-    values = np.array([[r[k] for k in PARAMETERS] for r in records], dtype=float)
+    values = np.array([[r[k] for k in names] for r in records], dtype=float)
     with np.errstate(divide='ignore', invalid='ignore'):
-        corr = np.corrcoef(values, rowvar=False) if len(values)>1 else np.full((len(PARAMETERS),len(PARAMETERS)),np.nan)
-    write_csv(out / 'parameter_correlations.csv', [dict(parameter=name, **{k: float(corr[i,j]) if np.isfinite(corr[i,j]) else None for j,k in enumerate(PARAMETERS)}) for i,name in enumerate(PARAMETERS)])
+        corr = np.corrcoef(values, rowvar=False) if len(values)>1 else np.full((len(names),len(names)),np.nan)
+    write_csv(out / 'parameter_correlations.csv', [dict(parameter=name, **{k: float(corr[i,j]) if np.isfinite(corr[i,j]) else None for j,k in enumerate(names)}) for i,name in enumerate(names)])
     fig, ax = plt.subplots(figsize=(8,7))
     im = ax.imshow(corr, vmin=-1, vmax=1, cmap='coolwarm')
-    ax.set_xticks(range(len(PARAMETERS)), PARAMETERS, rotation=45, ha='right')
-    ax.set_yticks(range(len(PARAMETERS)), PARAMETERS)
-    for i in range(len(PARAMETERS)):
-        for j in range(len(PARAMETERS)):
+    ax.set_xticks(range(len(names)), names, rotation=45, ha='right')
+    ax.set_yticks(range(len(names)), names)
+    for i in range(len(names)):
+        for j in range(len(names)):
             if np.isfinite(corr[i,j]):
                 ax.text(j,i,f'{corr[i,j]:.2f}',ha='center',va='center',fontsize=8)
     fig.colorbar(im, ax=ax)
@@ -276,9 +280,8 @@ def main():
     normalizer = json.loads(norm_path.read_text(encoding='utf-8'))
     loader = DataLoader(RecoveryDataset(samples, normalizer), batch_size=args.batch_size,
                         shuffle=False, collate_fn=collate_recovery)
-    model = ODEModel(step_size=config.ODE_STEP_SIZE).to(device)
     checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=True)
-    model.load_state_dict(checkpoint['model_state_dict'], strict=True)
+    model = ODEModel.from_saved_weights(checkpoint['model_state_dict'], normalizer).to(device)
     print(f'device: {device} | split: {args.split} | checkpoint: {args.checkpoint}')
 
     records, curves, by_time = analyze(model, loader, samples, device)
@@ -325,7 +328,9 @@ def main():
     dynamics = [r['observed_dynamics_loss'] for r in records if r['observed_dynamics_loss'] is not None]
     summary['observed_dynamics_loss'] = float(np.mean(dynamics)) if dynamics else None
     summary['observed_dynamics_pairs'] = sum(r['observed_dynamics_pairs'] for r in records)
-    summary['tau_d_std_s'] = float(np.std([r['tau_d_s'] for r in records]))
+    for key in ('tau_d_s', 'tau_fast_s', 'tau_slow_s'):
+        if key in records[0]:
+            summary[key[:-2] + '_std_s'] = float(np.std([r[key] for r in records]))
     for seconds in (60, 120):
         key = f'hrr{seconds}'
         paired = [r for r in records if r[f'{key}_true'] is not None]

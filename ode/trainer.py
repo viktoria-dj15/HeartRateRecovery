@@ -4,6 +4,7 @@ from pathlib import Path
 import torch
 
 from . import config
+from .training_terms import TimeWeights, spread_penalty
 from .loss import recovery_loss, COMPONENT_KEYS
 
 
@@ -31,9 +32,13 @@ class Trainer:
         self.lambda_early = config.LAMBDA_EARLY
         self.dynamics_huber_delta = config.DYNAMICS_HUBER_DELTA
 
+        self.time_weights = TimeWeights(self.device) if config.USE_ADAPTIVE_TIME_WEIGHTS else None
+        self.reg_weight = config.PARAMETER_REG_WEIGHT if config.USE_PARAMETER_REGULARIZATION else 0.
+
         # preserve existing history keys and log loss contributions
         self.history = {
             'train_loss': [], 'val_loss': [],
+            'time_weights': [], 'train_time_correction': [], 'train_spread_penalty': [],
             'learning_rate': [], 'gradient_norm': []
         }
         for split in ('train', 'val'):
@@ -49,7 +54,7 @@ class Trainer:
         )
         return {key: batch[key].to(self.device) for key in keys}
 
-    def forward_batch(self, batch):
+    def forward_batch(self, batch, *, training=False):
         output = self.model(
             batch['subject_info'], batch['history'], batch['history_lengths'],
             batch['hr0'], batch['recovery_times']
@@ -79,6 +84,16 @@ class Trainer:
             recovery_times=batch['recovery_times'],
             return_components=True
         )
+        if training:
+            correction = penalty = loss.new_zeros(())
+            if self.time_weights is not None:
+                correction = self.time_weights.correction(
+                    output['predicted_hr'], batch['target_hr'], loss_mask, batch['recovery_times'])
+            if self.reg_weight:
+                penalty = self.reg_weight * spread_penalty(output['parameters'], batch['hr0'])
+            loss = loss + correction + penalty
+            self._last_loss_components.update(time_correction=correction.detach(),
+                                              spread_penalty=penalty.detach())
         if not torch.isfinite(loss):
             raise FloatingPointError('non-finite loss')
         return loss
@@ -91,10 +106,14 @@ class Trainer:
         total_batches = 0
         components = dict.fromkeys(COMPONENT_KEYS, 0.0)
 
+        components.update(time_correction=0., spread_penalty=0.)
+        if self.time_weights is not None:
+            self.time_weights.begin()
+            self.history['time_weights'].append(self.time_weights.weights.tolist())
         for batch in train_loader:
             batch = self.prepare_batch(batch)
             self.optimizer.zero_grad()
-            loss = self.forward_batch(batch)
+            loss = self.forward_batch(batch, training=True)
             loss.backward()
             gradient_norm = torch.nn.utils.clip_grad_norm_(
                 self.model.parameters(), max_norm=5.0, error_if_nonfinite=True
@@ -110,6 +129,8 @@ class Trainer:
 
         if total_samples == 0:
             raise ValueError('empty training dataset')
+        if self.time_weights is not None:
+            self.time_weights.finish()
         self.history['gradient_norm'].append(total_gradient_norm / total_batches)
         for key, value in components.items():
             self.history[f'train_{key}'].append(value / total_samples)
@@ -140,6 +161,10 @@ class Trainer:
         path.parent.mkdir(parents=True, exist_ok=True)
         torch.save({
             'epoch': epoch,
+            'time_bin_ends': config.TIME_BIN_ENDS,
+            'next_time_weights': self.time_weights.weights.tolist() if self.time_weights else None,
+            'parameter_reg_weight': self.reg_weight,
+            'spread_floors': (config.OFFSET_STD_FLOOR, config.LOG_TAU_STD_FLOOR),
             'model_state_dict': self.model.state_dict(),
             'optimizer_state_dict': self.optimizer.state_dict(),
             'scheduler_state_dict': self.scheduler.state_dict(),
@@ -210,6 +235,7 @@ class Trainer:
 
             if val_loss < best_val_loss:
                 best_val_loss = val_loss
+                best_time_weights = copy.deepcopy(self.time_weights)
                 best_model_state = copy.deepcopy(self.model.state_dict())
                 best_optimizer_state = copy.deepcopy(self.optimizer.state_dict())
                 best_scheduler_state = copy.deepcopy(self.scheduler.state_dict())
@@ -224,6 +250,7 @@ class Trainer:
                 break
 
         # restore the best training state
+        self.time_weights = best_time_weights
         self.model.load_state_dict(best_model_state)
         self.optimizer.load_state_dict(best_optimizer_state)
         self.scheduler.load_state_dict(best_scheduler_state)

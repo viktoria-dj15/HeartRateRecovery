@@ -55,9 +55,7 @@ def main():
                                shuffle=False, collate_fn=collate_recovery)
 
     # restore the model using the original architecture
-    model = ODEModel(step_size=config.ODE_STEP_SIZE)
-    trainer = Trainer(model, device=args.device)
-    checkpoint = torch.load(args.checkpoint, map_location=trainer.device,
+    checkpoint = torch.load(args.checkpoint, map_location='cpu',
                             weights_only=True)
     if not isinstance(checkpoint, dict):
         raise TypeError('expected a state dictionary or checkpoint dictionary')
@@ -66,7 +64,8 @@ def main():
         if key in checkpoint:
             state_dict = checkpoint[key]
             break
-    model.load_state_dict(state_dict, strict=True)
+    model = ODEModel.from_saved_weights(state_dict, normalizer)
+    trainer = Trainer(model, device=args.device)
     model.eval()
 
     # run inference on one held-out example

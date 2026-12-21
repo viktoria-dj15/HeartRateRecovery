@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from ode import config
+from ode import config, effort_features
 from ode.ode import ODEModel
 from ode.trainer import Trainer
 from ode.evaluation import evaluate_model
@@ -129,6 +129,11 @@ def main():
 
     # fit normalization on training data only
     normalizer = fit_normalizer(splits['train'])
+    if config.USE_ENGINEERED_FEATURES:
+        normalizer['effort'] = effort_features.fit(
+            splits['train'], intensity=config.USE_RELATIVE_INTENSITY)
+        print('Effort inputs:', normalizer['effort']['names'])
+    print('Effort features:', config.USE_ENGINEERED_FEATURES)
 
     save_json(
         normalizer,
@@ -176,8 +181,13 @@ def main():
 
     # initialize model
     model = ODEModel(
-        step_size=config.ODE_STEP_SIZE
+        step_size=config.ODE_STEP_SIZE,
+        use_engineered_features=config.USE_ENGINEERED_FEATURES,
+        effort_dim=len(normalizer.get('effort', {}).get('names', effort_features.NAMES)),
+        biexponential=config.USE_BIEXPONENTIAL_DEMAND
     )
+
+    print('Biexponential demand:', model.decoder.biexponential)
 
     # initialize trainer
     trainer = Trainer(

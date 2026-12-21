@@ -515,6 +515,10 @@ class RecoveryDataset(Dataset):
     def __init__(self,samples,normalizer):
         self.samples=samples
         self.norm=normalizer
+        self.effort = None
+        if 'effort' in normalizer:
+            from ode.effort_features import transform
+            self.effort = torch.from_numpy(transform(samples, normalizer['effort']))
         # explicitly identify legacy v4 files for backward compatibility
         self.legacy = bool(samples) and all('preprocessing_version' not in s and not any(k in s for k in V5_REQUIRED if k!='hr0') and 'hr0' not in s for s in samples)
         if self.legacy:
@@ -549,6 +553,8 @@ class RecoveryDataset(Dataset):
             item.update(hr0_raw=torch.as_tensor(s['hr0_raw'],dtype=torch.float32),
                         onset_review=torch.as_tensor(s['onset_review'],dtype=torch.bool),
                         onset_review_reasons=str(s['onset_review_reasons']))
+        if self.effort is not None:
+            item['effort'] = self.effort[i]
         return item
 
 
@@ -594,6 +600,10 @@ def collate_recovery(items):
         'recovery_mask': batch['target_mask']
     })
 
+    # Keep x_static unchanged. Pack both fixed-size inputs for the model.
+    if 'effort' in items[0]:
+        batch['effort'] = torch.stack([s['effort'] for s in items])
+        batch['subject_info'] = torch.cat((batch['x_static'], batch['effort']), dim=1)
     return batch
 
 

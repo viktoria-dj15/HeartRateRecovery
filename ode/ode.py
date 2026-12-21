@@ -3,6 +3,7 @@ from . import config
 from torch import nn
 from .config import LAMBDA_EMBEDDING
 from .encoder import Encoder
+from .effort_features import NAMES
 from .decoder import Decoder
 from .physiological_model import PhysiologicalModel
 from .ode_solver import solve_ode
@@ -10,7 +11,24 @@ from .ode_solver import solve_ode
 
 class ODEModel(nn.Module):
 
-    def __init__(self, step_size=config.ODE_STEP_SIZE):
+    @classmethod
+    def from_saved_weights(cls, state, normalizer):
+        # Restore the training architecture independently of the current switch.
+        enabled = any(k.startswith('encoder.feature_encoder.') for k in state)
+        if enabled != ('effort' in normalizer):
+            raise ValueError('Use the normalizer saved with this checkpoint')
+        width = state['encoder.dynamic_encoder.linear.weight'].shape[1]
+        windows = () if width == config.CNN_CHANNELS[-1] else config.RECENT_POOLING_WINDOWS
+        bi = 'decoder.ode_parameter_functions.fast_weight.'
+        model = cls(use_engineered_features=enabled, recent_windows=windows,
+                    biexponential=any(k.startswith(bi) for k in state),
+                    effort_dim=len(normalizer['effort'].get('names', NAMES)) if enabled else len(NAMES))
+        model.load_state_dict(state, strict=True)
+        return model
+
+    def __init__(self, step_size=config.ODE_STEP_SIZE, use_engineered_features=False,
+                 recent_windows=config.RECENT_POOLING_WINDOWS, biexponential=False,
+                 effort_dim=len(NAMES)):
         super().__init__()
 
         # initialize encoder
@@ -20,14 +38,16 @@ class ODEModel(nn.Module):
             static_embedding_dim=config.STATIC_EMBEDDING_DIM,
             dynamic_embedding_dim=config.DYNAMIC_EMBEDDING_DIM,
             cnn_channels=config.CNN_CHANNELS,
-            kernel_size=config.KERNEL_SIZE
+            kernel_size=config.KERNEL_SIZE,
+            use_engineered_features=use_engineered_features,
+            recent_windows=recent_windows, effort_dim=effort_dim
         )
 
         self.dim_embedding = self.encoder.dim_embedding
 
         # initialize decoder
         self.decoder = Decoder(
-            dim_embedding=self.dim_embedding
+            dim_embedding=self.dim_embedding, biexponential=biexponential
         )
 
         self.step_size = step_size

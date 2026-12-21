@@ -28,8 +28,9 @@ def solve_ode(physiological_model, hr0, d0, times, step_size=0.25):
             or not (times[1:] > times[:-1]).all()):
         raise ValueError('times must be finite, increasing, and start at zero')
 
-    # construct the initial ode state: (B, 2)
-    x0 = torch.stack((hr0, d0), dim=-1)
+    # Both components start at the same decoded demand.
+    bi = getattr(physiological_model, 'biexponential', False)
+    x0 = torch.stack((hr0, d0, d0) if bi else (hr0, d0), dim=-1)
 
     # integrate the system without detaching the decoder outputs
     solution = odeint(physiological_model, x0, times, method='rk4',
@@ -37,7 +38,8 @@ def solve_ode(physiological_model, hr0, d0, times, step_size=0.25):
     if not torch.isfinite(solution).all():
         raise FloatingPointError('non-finite ode solution; check parameters and step size')
 
-    # (T, B, 2) -> two tensors (B, T), including t=0
+    # (T, B, states) -> two tensors (B, T), including t=0
     predicted_hr = solution[:, :, 0].transpose(0, 1)
-    predicted_d = solution[:, :, 1].transpose(0, 1)
+    demand = physiological_model.demand(solution) if bi else solution[:, :, 1]
+    predicted_d = demand.transpose(0, 1)
     return predicted_hr, predicted_d
