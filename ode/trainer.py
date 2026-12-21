@@ -28,6 +28,7 @@ class Trainer:
         self.lambda_bias = config.LAMBDA_BIAS
         self.lambda_dynamics = config.LAMBDA_DYNAMICS
         self.lambda_hrr = config.LAMBDA_HRR
+        self.lambda_early = config.LAMBDA_EARLY
         self.dynamics_huber_delta = config.DYNAMICS_HUBER_DELTA
 
         # preserve existing history keys and log loss contributions
@@ -73,6 +74,7 @@ class Trainer:
             lambda_bias=self.lambda_bias,
             lambda_dynamics=self.lambda_dynamics,
             lambda_hrr=self.lambda_hrr,
+            lambda_early=self.lambda_early,
             dynamics_huber_delta=self.dynamics_huber_delta,
             recovery_times=batch['recovery_times'],
             return_components=True
@@ -144,7 +146,10 @@ class Trainer:
             'val_loss': val_loss,
             'history': self.history,
             'loss_weights': {'embedding': self.lambda_z, 'bias': self.lambda_bias,
-                             'dynamics': self.lambda_dynamics, 'hrr': self.lambda_hrr},
+                             'dynamics': self.lambda_dynamics, 'hrr': self.lambda_hrr,
+                             'early': self.lambda_early},
+            'early_times': config.EARLY_TIMES,
+            'early_tolerance': config.EARLY_TOLERANCE,
             'loss_experiment': config.LOSS_EXPERIMENT,
             'dynamics_penalty': 'multiscale_huber',
             'dynamics_scales': list(config.DYNAMICS_SCALES),
@@ -162,7 +167,7 @@ class Trainer:
             raise ValueError('invalid training configuration')
         print(f'loss experiment: {config.LOSS_EXPERIMENT} | '
               f'bias: {self.lambda_bias} | multiscale: {self.lambda_dynamics} | '
-              f'hrr: {self.lambda_hrr}', flush=True)
+              f'hrr: {self.lambda_hrr} | early: {self.lambda_early}', flush=True)
         best_val_loss = float('inf')
         best_model_state = None
         best_optimizer_state = None

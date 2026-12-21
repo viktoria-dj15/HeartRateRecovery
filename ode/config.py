@@ -27,6 +27,7 @@ LAMBDA_BIAS = 0.5
 # select the loss experiment without changing the architecture
 LOSS_EXPERIMENT = os.environ.get('HRR_EXPERIMENT', 'v5.5a').lower()
 LOSS_EXPERIMENTS = {
+    'v5.6': (0.5, 0.5),  # v5.5ab plus early recovery
     'v5.5a': (0.5, 0.0),
     'v5.5b': (0.0, 0.5),
     'v5.5ab': (0.5, 0.5),
@@ -40,7 +41,10 @@ DYNAMICS_SCALES = (10, 20, 30)  # seconds
 DYNAMICS_TOLERANCE = 2.0  # seconds
 DYNAMICS_REFERENCE_INTERVAL = 10.0  # seconds
 HRR_TIMES = (60, 120)  # seconds
-HRR_TOLERANCE = 5.0  # seconds
+HRR_TOLERANCE = 5.0
+EARLY_TIMES = (5, 10, 15)
+EARLY_TOLERANCE = 1.0
+LAMBDA_EARLY = 0.5 if LOSS_EXPERIMENT == 'v5.6' else 0.0  # seconds
 
 # training
 LEARNING_RATE = 0.0003

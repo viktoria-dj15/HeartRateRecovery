@@ -6,7 +6,8 @@ import torch.nn.functional as F
 from ode.config import (LAMBDA_EMBEDDING, LAMBDA_BIAS, LAMBDA_DYNAMICS,
                         DYNAMICS_HUBER_DELTA, LAMBDA_HRR, DYNAMICS_SCALES,
                         DYNAMICS_TOLERANCE, DYNAMICS_REFERENCE_INTERVAL,
-                        HRR_TIMES, HRR_TOLERANCE)
+                        HRR_TIMES, HRR_TOLERANCE, EARLY_TIMES, EARLY_TOLERANCE,
+                        LAMBDA_EARLY)
 
 
 def observed_residuals(predicted_hr, target_hr, recovery_mask):
@@ -224,7 +225,19 @@ def hrr_anchor_loss(predicted_hr, target_hr, recovery_mask,
     return loss
 
 
-COMPONENT_KEYS = ('hr_mse', 'bias_loss', 'dynamics_loss', 'weighted_bias',
+def early_recovery_loss(predicted_hr, target_hr, recovery_mask,
+                        recovery_times=None, return_details=False):
+    """Compare changes from observed onset at the nearest measured early times."""
+    residual, valid = _valid_residual(predicted_hr, target_hr, recovery_mask)
+    # Error in HR change is the difference between current and initial errors.
+    change_error = residual - residual[:, :1]
+    eligible = valid & valid[:, :1]
+    return hrr_anchor_loss(change_error, torch.zeros_like(change_error), eligible,
+                           recovery_times, anchors=EARLY_TIMES,
+                           tolerance=EARLY_TOLERANCE, return_details=return_details)
+
+
+COMPONENT_KEYS = ('early_loss', 'weighted_early', 'early_coverage', 'hr_mse', 'bias_loss', 'dynamics_loss', 'weighted_bias',
                   'weighted_dynamics', 'weighted_embedding', 'mean_absolute_observed_bias',
                   'dynamics_huber_loss', 'multiscale_dynamics_loss', 'hrr_loss',
                   'weighted_hrr', 'multiscale_coverage', 'hrr_coverage') + tuple(
@@ -239,9 +252,10 @@ def recovery_loss(predicted_hr, target_hr, embedding, recovery_mask,
                   return_components=False, lambda_bias=LAMBDA_BIAS,
                   lambda_dynamics=LAMBDA_DYNAMICS,
                   dynamics_huber_delta=DYNAMICS_HUBER_DELTA,
-                  lambda_hrr=LAMBDA_HRR):
+                  lambda_hrr=LAMBDA_HRR, lambda_early=LAMBDA_EARLY):
     for name, value in (('lambda_z', lambda_z), ('lambda_bias', lambda_bias),
-                        ('lambda_dynamics', lambda_dynamics), ('lambda_hrr', lambda_hrr)):
+                        ('lambda_dynamics', lambda_dynamics), ('lambda_hrr', lambda_hrr),
+                        ('lambda_early', lambda_early)):
         if not math.isfinite(value) or value < 0:
             raise ValueError(f'{name} must be finite and nonnegative')
 
@@ -269,6 +283,10 @@ def recovery_loss(predicted_hr, target_hr, embedding, recovery_mask,
             predicted_hr, target_hr, recovery_mask, recovery_times=recovery_times,
             return_details=True)
 
+    with torch.set_grad_enabled(torch.is_grad_enabled() and lambda_early > 0):
+        early, _, early_available, _ = early_recovery_loss(
+            predicted_hr, target_hr, recovery_mask, recovery_times, return_details=True)
+
     if lambda_z == 0:
         z_loss = predicted_hr.new_zeros(())
     else:
@@ -281,8 +299,13 @@ def recovery_loss(predicted_hr, target_hr, embedding, recovery_mask,
     hrr_term = lambda_hrr * hrr
     embedding_term = lambda_z * z_loss
     loss = hr_loss + bias_term + dynamics_term + hrr_term + embedding_term
+    if lambda_early > 0:
+        loss = loss + lambda_early * early
     if return_components:
         components = {
+            'early_loss': early.detach(),
+            'weighted_early': lambda_early * early.detach(),
+            'early_coverage': early_available.float().mean(),
             'hr_mse': hr_loss.detach(),
             'bias_loss': b_loss.detach(),
             'dynamics_loss': delta_loss.detach(),
