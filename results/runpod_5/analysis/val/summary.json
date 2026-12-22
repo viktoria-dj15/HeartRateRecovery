@@ -1,0 +1,39 @@
+{
+    "split": "val",
+    "checkpoint": "results\\runpod_5\\best_model.pt",
+    "n_recordings": 120,
+    "n_subjects": 92,
+    "n_points": 22613,
+    "mae": 7.271486104828904,
+    "rmse": 9.715352483551909,
+    "bias": -0.13080639468379704,
+    "mean_recording_mae": 7.325241966048877,
+    "n_hr_max_le_hr0": 0,
+    "hrr60_mae": 8.86925843556722,
+    "hrr60_bias": 1.3727839787801106,
+    "hrr60_n": 120,
+    "hrr120_mae": 7.307302606516871,
+    "hrr120_bias": 0.2114996416815396,
+    "hrr120_n": 116,
+    "initialization_mae": 0.0,
+    "initialization_bias": 0.0,
+    "max_initialization_consistency_error": 0.0,
+    "hrr60_shared_baseline_mae": 8.86925843556722,
+    "hrr120_shared_baseline_mae": 7.307302606516871,
+    "n_observed_points": null,
+    "observed_mae": null,
+    "observed_rmse": null,
+    "observed_bias": null,
+    "onset_quality_groups": {
+        "flagged": {
+            "n_recordings": 0,
+            "n_points": 0,
+            "mae": null
+        },
+        "unflagged": {
+            "n_recordings": 0,
+            "n_points": 0,
+            "mae": null
+        }
+    }
+}
